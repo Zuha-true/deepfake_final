@@ -14,16 +14,23 @@
 
 <main>
   <section class="left">
-    <h2>Examine an image</h2>
-    <p class="muted">A detector fine-tuned on ChatGPT-generated faces. Scores are model scores, not verified probabilities.</p>
+    <h2 id="analysis-heading">Examine an image</h2>
+    <p class="muted" id="analysis-help">A detector fine-tuned on ChatGPT-generated faces. Scores are model scores, not verified probabilities.</p>
 
     {% if not cfg.ready %}
     <div class="warn"><strong>Model not loaded.</strong><br>{{ cfg.error }}</div>
     {% endif %}
 
     <form id="form">
-      <label for="mode">Analysis mode</label>
-      <select id="mode" disabled><option>Image</option></select>
+      <label>Analysis mode</label>
+      <div class="mode-switch" role="group" aria-label="Analysis mode">
+        <button type="button" id="mode-image" class="mode-option active" aria-pressed="true">Image</button>
+        <button type="button" id="mode-audio" class="mode-option" aria-pressed="false">Audio</button>
+      </div>
+      <select id="mode" aria-label="Analysis mode" hidden tabindex="-1">
+        <option value="image">Image</option>
+        <option value="audio">Audio</option>
+      </select>
 
       <label for="file">Choose media</label>
       <input type="file" id="file" name="file" accept="image/*">
@@ -42,12 +49,49 @@
       <p class="small">Runs {% for k, v in baselines.items() %}{{ v }}{% if not loop.last %} and {% endif %}{% endfor %}
         on the same image. The first comparison downloads them (about 350 MB each).</p>
 
+      <div id="audio-controls" class="audio-card" hidden>
+        <div id="audio-idle" class="audio-idle">
+          <button type="button" id="audio-choose" class="audio-upload-button" aria-label="Choose an audio file to analyse">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5"/><path d="M5 14v5h14v-5"/></svg>
+            <span>Choose audio file</span>
+          </button>
+          <input type="file" id="audio-file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.aac,.flac,.mpeg,.webm" hidden>
+          <p class="audio-idle-hint">Choose a voice clip or drag one here. At least 3 seconds; 5 to 8 is best.</p>
+        </div>
+
+        <div id="audio-preview" class="audio-preview" hidden>
+          <div class="audio-preview-row">
+            <div class="audio-message-bubble">
+              <button type="button" id="audio-play" class="audio-play-button" aria-label="Play voice message">
+                <svg id="audio-play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 12 7-12 7z"/></svg>
+              </button>
+              <div class="audio-message-content">
+                <div class="audio-message-meta">
+                  <span id="audio-duration" class="audio-duration">0:00</span>
+                  <span id="audio-file-name" class="audio-file-name" hidden></span>
+                </div>
+              </div>
+            </div>
+            <button type="button" id="audio-delete" class="audio-icon-button audio-delete-button" aria-label="Delete voice message" title="Delete voice message">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            </button>
+            <button type="button" id="audio-send" class="audio-send-button" aria-label="Analyse audio" title="Analyse audio">
+              <span id="audio-send-label">Analyse audio</span>
+              <svg id="audio-send-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
+              <span id="audio-send-spinner" class="audio-spinner" aria-hidden="true" hidden></span>
+            </button>
+          </div>
+          <p id="audio-validation" class="audio-validation" role="status" hidden></p>
+        </div>
+        <audio id="audio-player" preload="metadata" hidden></audio>
+      </div>
+
       <button type="submit" id="go">Analyse image</button>
     </form>
 
-    <hr>
-    <h3>Current model</h3>
-    <p class="small">{{ cfg.model or 'not loaded' }}. Threshold {{ '%.2f'|format(cfg.threshold) }} was chosen on the
+    <hr id="image-model-rule">
+    <h3 id="image-model-title">Current model</h3>
+    <p class="small" id="image-model-copy">{{ cfg.model or 'not loaded' }}. Threshold {{ '%.2f'|format(cfg.threshold) }} was chosen on the
       validation set only. Uploads are processed in memory and not saved.</p>
   </section>
 
@@ -78,10 +122,22 @@
       </ul>
     </div>
     <div id="err" class="warn" hidden></div>
+    <div id="audio-out" hidden aria-live="polite">
+      <div id="audio-result-content">
+        <div id="audio-badge" class="audio-result-badge"></div>
+        <h3>Audio assessment</h3>
+        <p id="audio-confidence"></p>
+        <div id="audio-confidence-track" class="audio-confidence-track"><div id="audio-confidence-bar"></div></div>
+        <p class="small" id="audio-duration-result"></p>
+        <p class="audio-caution">Short or noisy clips are less reliable.</p>
+      </div>
+      <p id="audio-error" class="audio-server-error" role="alert" hidden></p>
+    </div>
   </section>
 </main>
 
 <script>window.CFG = {{ cfg|tojson }};</script>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
+<script src="{{ url_for('static', filename='audio.js') }}"></script>
 </body>
 </html>

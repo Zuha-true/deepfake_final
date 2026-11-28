@@ -4,6 +4,7 @@ Run:  python app.py        then open http://127.0.0.1:5002
 """
 import io
 import os
+import shutil
 import threading
 import time
 import uuid
@@ -13,6 +14,7 @@ from flask import Flask, jsonify, render_template, request
 from PIL import Image
 
 import core
+from audio_detector import analyse_audio
 
 HERE = Path(__file__).resolve().parent
 MODEL_DIR = Path(os.environ.get("MODEL_DIR", HERE / "model"))
@@ -117,7 +119,20 @@ def analyse():
     return jsonify(result)
 
 
+@app.post("/api/analyse_audio")
+def analyse_audio_route():
+    f = request.files.get("file")
+    if f is None or not f.filename:
+        return jsonify(error="Choose an audio file first."), 400
+    try:
+        return jsonify(analyse_audio(f))
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+
+
 if __name__ == "__main__":
     print(f"Model folder: {MODEL_DIR}")
+    if shutil.which("ffmpeg") is None:
+        print("WARNING: ffmpeg was not found. Install it with `brew install ffmpeg` for audio detection.")
     print(f"Open http://127.0.0.1:{PORT}")
     app.run(host="127.0.0.1", port=PORT, debug=False)

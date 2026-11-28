@@ -32,3 +32,49 @@ th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
 .notes{padding-left:18px;font-size:13px;color:var(--muted)}
 .warn{background:var(--redbg);border:1px solid #d9a3a3;padding:12px;margin:12px 0;font-size:14px}
 @media(max-width:860px){main{grid-template-columns:1fr}.left{border-right:0;border-bottom:1px solid var(--line)}}
+
+/* Visible mode choices make image and audio analysis discoverable. */
+.mode-switch{display:flex;width:100%;border:1px solid var(--line);background:#fff}
+.mode-option{flex:1;margin:0;background:transparent;color:var(--ink);border:0;padding:10px 14px}
+.mode-option.active{background:var(--btn);color:#fff}
+.mode-option:focus-visible{outline:3px solid var(--amber);outline-offset:2px;z-index:1}
+.mode-option:disabled{opacity:.55;cursor:wait}
+
+/* Chat-style audio message controls, isolated from the image interface. */
+#audio-controls.audio-card{margin-top:20px;padding:24px;border:1px solid var(--line);border-radius:18px;background:#fff;transition:border-color .18s ease,background-color .18s ease}
+#audio-controls.audio-drag-active{border-color:var(--green);background:#f0f7f2}
+.audio-idle{text-align:center;padding:8px 4px}
+.audio-upload-button{display:flex;align-items:center;justify-content:center;gap:10px;margin:0 auto;padding:13px 20px;border:0;border-radius:999px;background:var(--btn);color:#fff;cursor:pointer}
+.audio-upload-button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.audio-idle-hint{margin:12px 0 0;color:var(--muted);font-size:13px}
+.audio-upload-button:focus-visible,.audio-icon-button:focus-visible,.audio-play-button:focus-visible,.audio-send-button:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.audio-upload-button:disabled{opacity:.55;cursor:wait}
+.audio-icon-button,.audio-play-button,.audio-send-button{display:grid;place-items:center;flex:0 0 auto;margin-top:0;padding:0;border:1px solid var(--line);border-radius:50%;background:#fff;color:var(--ink);cursor:pointer}
+.audio-icon-button{width:40px;height:40px}
+.audio-icon-button svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.audio-delete-button{color:var(--red)}
+.audio-icon-button:disabled,.audio-play-button:disabled,.audio-send-button:disabled{opacity:.48;cursor:wait}
+.audio-preview{padding-top:2px}
+.audio-preview-row{display:flex;align-items:center;gap:9px}
+.audio-message-bubble{display:flex;align-items:center;gap:12px;flex:1;min-width:0;padding:12px 14px;border-radius:18px;background:var(--bg)}
+.audio-play-button{width:38px;height:38px;border-color:transparent;background:var(--btn);color:#fff}
+.audio-play-button svg{width:18px;height:18px;fill:currentColor}
+.audio-message-content{flex:1;min-width:0}
+.audio-message-meta{display:flex;justify-content:space-between;gap:8px;margin-top:5px;color:var(--muted);font-size:12px}
+.audio-duration{font-variant-numeric:tabular-nums}
+.audio-file-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
+.audio-send-button{display:inline-flex;align-items:center;justify-content:center;width:auto;min-width:132px;height:auto;gap:8px;margin-top:0;padding:12px 18px;border:0;border-radius:0;background:var(--btn);color:#fff;font-size:14px}
+.audio-send-button svg{display:none}
+.audio-spinner{display:block;width:19px;height:19px;border:2px solid rgba(255,255,255,.45);border-top-color:#fff;border-radius:50%;animation:audio-spin .7s linear infinite}
+.audio-spinner[hidden]{display:none}
+@keyframes audio-spin{to{transform:rotate(360deg)}}
+.audio-validation{margin:10px 0 0;padding:9px 11px;border:1px solid #dcc47a;border-radius:8px;background:var(--amberbg);color:#594200;font-size:13px}
+.audio-result-badge{display:inline-block;margin:10px 0;padding:10px 20px;border:1px solid;font:700 24px -apple-system,"Segoe UI",Arial,sans-serif}
+.audio-result-real{color:var(--green);background:var(--greenbg);border-color:#9cc8ab}
+.audio-result-fake{color:var(--red);background:var(--redbg);border-color:#d9a3a3}
+.audio-confidence-track{height:18px;max-width:520px;overflow:hidden;border:1px solid var(--line);border-radius:9px;background:var(--bg)}
+#audio-confidence-bar{height:100%;width:0;background:var(--green);transition:width .2s ease}
+#audio-confidence-track.audio-result-fake #audio-confidence-bar{background:var(--red)}
+.audio-caution{margin-top:14px;color:var(--muted);font-size:13px}
+.audio-server-error{margin:12px 0;padding:11px 13px;border:1px solid #dcc47a;border-radius:8px;background:var(--amberbg);color:#594200;font-size:14px}
+@media(max-width:520px){#audio-controls.audio-card{padding:18px}.audio-message-bubble{gap:9px;padding:10px}.audio-preview-row{gap:6px}.audio-icon-button{width:36px;height:36px}.audio-send-button{min-width:120px;padding:12px 14px}}

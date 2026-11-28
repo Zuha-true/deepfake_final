@@ -52,3 +52,11 @@ Port busy? `PORT=5003 python app.py` (Windows: `$env:PORT=5003; python app.py`).
 ## 5. Limits (say these out loud in the review)
 Image only. Trained on one generator (ChatGPT). Real images were FFHQ portraits only. Tiny test set (42) and no
 out-of-distribution test was run. A perfect test score on this data is not proof of real-world accuracy.
+
+## Audio detection
+The separate **Audio check** card uses `model/audio_rf.joblib`, a scikit-learn RandomForest trained to classify
+one-second voice windows (class 1 = REAL, class 0 = FAKE). Each window is represented by 26 mean features:
+chroma, RMS, spectral centroid, bandwidth, rolloff, zero-crossing rate, and MFCC coefficients 1–20. Window
+probabilities are averaged for the clip. The audio model has a small training set and may not generalize to
+unseen voices, recording conditions, or audio generators (domain shift). Install ffmpeg for audio conversion:
+on macOS, run `brew install ffmpeg`.
