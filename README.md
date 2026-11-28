@@ -1,62 +1,75 @@
-# Deepfake image analysis (local demo)
+# Deepfake image and audio analysis
 
-Flask web app around the detector trained in `deepfake_detector.ipynb`
-(frozen CLIP ViT-L/14 + logistic regression on ChatGPT-generated faces vs real photos).
+A local Flask research demo with separate **Image** and **Audio** modes. It returns model assessments, not forensic proof that media is authentic or manipulated.
 
-## 1. Get the trained model out of Google Drive
-In Drive open `MyDrive/deepfake/model/` and download **all files** in it
-(at least `detector_config.json` and `clip_lr.npz`). Put them in this project's `model/` folder:
+## Requirements and setup
 
-```
-deepfake_project/
-  app.py  core.py  requirements.txt
-  model/detector_config.json
-  model/clip_lr.npz
-  templates/  static/  docs/
-```
-If that Drive folder is empty, re-run section 4.4 of the notebook first (it writes the model there).
+Use Python 3.10 or later. Audio conversion requires `ffmpeg`.
 
-## 2. VS Code setup
-1. Install Python 3.10+ and VS Code (with the Python extension).
-2. File > Open Folder... > `deepfake_project`.
-3. Terminal > New Terminal, then:
+On macOS:
 
-macOS / Linux
-```
+```bash
+brew install ffmpeg
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
-Windows (PowerShell)
-```
+
+On Windows (PowerShell):
+
+```powershell
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
-4. In VS Code press Ctrl+Shift+P > "Python: Select Interpreter" > choose `.venv`.
 
-## 3. Run
+Ensure the `model/` folder contains:
+
+```text
+model/
+  detector_config.json
+  clip_lr.npz
+  audio_rf.joblib
 ```
+
+The image detector downloads CLIP ViT-L/14 weights (about 1.7 GB) the first time it loads. Audio detection uses the local RandomForest model. The optional image comparison models download on first use (about 350 MB each).
+
+## Run locally
+
+```bash
+source .venv/bin/activate   # Windows: .venv\Scripts\Activate.ps1
 python app.py
 ```
-Open http://127.0.0.1:5002. The first request downloads CLIP ViT-L/14 (about 1.7 GB, one time).
-On CPU an image takes a few seconds; an NVIDIA GPU with CUDA torch is faster.
-Port busy? `PORT=5003 python app.py` (Windows: `$env:PORT=5003; python app.py`).
 
-## 4. Using it
-- Choose an image, press **Analyse image**.
-- **Uncertain band** slider: see `docs/TRAINING_EXPLAINED.md` section 9.
-- **Compare against the base models** runs prithivMLmods/Deep-Fake-Detector-v2-Model and
-  dima806/deepfake_vs_real_image_detection on the same preprocessed image (first use downloads them).
+Open http://127.0.0.1:5002. To use another port, set `PORT`, for example `PORT=5003 python app.py`.
 
-## 5. Limits (say these out loud in the review)
-Image only. Trained on one generator (ChatGPT). Real images were FFHQ portraits only. Tiny test set (42) and no
-out-of-distribution test was run. A perfect test score on this data is not proof of real-world accuracy.
+This command starts Flask's local development server, bound to `127.0.0.1`. Public deployment needs a production WSGI server and deployment-specific configuration.
 
-## Audio detection
-The separate **Audio check** card uses `model/audio_rf.joblib`, a scikit-learn RandomForest trained to classify
-one-second voice windows (class 1 = REAL, class 0 = FAKE). Each window is represented by 26 mean features:
-chroma, RMS, spectral centroid, bandwidth, rolloff, zero-crossing rate, and MFCC coefficients 1–20. Window
-probabilities are averaged for the clip. The audio model has a small training set and may not generalize to
-unseen voices, recording conditions, or audio generators (domain shift). Install ffmpeg for audio conversion:
-on macOS, run `brew install ffmpeg`.
+## Image mode
+
+Upload a JPG, PNG, WEBP, or BMP image. The upload limit is 20 MiB and 20 megapixels. Images are processed in memory. Preprocessing fixes orientation, converts to RGB, resizes and center-crops to 512 × 512, then makes a JPEG quality-95 round trip. The detector scores five 224 × 224 crops with frozen CLIP ViT-L/14 features and a logistic-regression classifier.
+
+The model returns P(fake). Its validation-selected threshold is approximately 0.504; the default uncertainty band is ±0.10. Scores above the band are labeled FAKE, scores below it REAL, and scores inside it UNCERTAIN. The band can be adjusted in the UI. Scores are not calibrated probabilities.
+
+The optional comparison runs Deep-Fake-Detector-v2 and `deepfake_vs_real_image_detection` on the same preprocessed image.
+
+## Audio mode
+
+Audio mode supports file upload and drag-and-drop, with preview playback before analysis. It does not record from the microphone. Supported formats include WAV, MP3, M4A, OGG, OPUS, AAC, FLAC, MPEG, and WEBM. The app converts an upload to mono 22,050 Hz WAV with `ffmpeg`, trims leading and trailing silence, and splits the remaining audio into non-overlapping one-second windows. Any incomplete final window is dropped.
+
+The model at `model/audio_rf.joblib` is a scikit-learn RandomForest saved with an ordered list of 26 features. Each window uses means for chroma STFT, RMS, spectral centroid, spectral bandwidth, rolloff, zero-crossing rate, and MFCC coefficients 1–20. The app averages the windows' REAL probabilities; class 1 means REAL and class 0 means FAKE. The displayed confidence is the higher of the REAL and FAKE probabilities.
+
+Use at least 3 seconds of speech; 5 to 8 seconds is recommended. Conversion needs `ffmpeg` installed and available on the server's PATH. Temporary audio files are deleted after processing.
+
+## Data and limitations
+
+The image model card reports 176 ChatGPT-generated fake faces and 110 real FFHQ portraits (286 images total): 200 training, 44 validation, and 42 test images. The test score was 100% on those 42 images, but that small test is not evidence of real-world accuracy. The model was trained on one image generator, real images came from FFHQ, and no out-of-distribution evaluation was run. It may behave differently on other generators, real-world portrait sources, compression, or non-face images. See [model/model_card.md](model/model_card.md) and [docs/TRAINING_EXPLAINED.md](docs/TRAINING_EXPLAINED.md).
+
+The audio model is described as having a small training set, but this repository does not document its dataset, split, or evaluation metrics. Performance on unseen speakers, recording conditions, languages, and audio generators is unknown.
+
+## API endpoints
+
+- `POST /api/analyse` accepts an image in multipart form field `file` and returns the image score, verdict, and optional baseline results.
+- `POST /api/analyse_audio` accepts audio in multipart form field `file` and returns `label`, `confidence`, `real_probability`, and `windows_analysed`. Invalid or too-short audio returns JSON with an `error` field and HTTP 400.
+
+Both endpoints are subject to the app's 20 MiB request limit.
