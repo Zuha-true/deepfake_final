@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deepfake analysis</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header>
+  <h1>Deepfake analysis</h1>
+  <span class="tag">Local research demonstration</span>
+</header>
+
+<main>
+  <section class="left">
+    <h2>Examine an image</h2>
+    <p class="muted">A detector fine-tuned on ChatGPT-generated faces. Scores are model scores, not verified probabilities.</p>
+
+    {% if not cfg.ready %}
+    <div class="warn"><strong>Model not loaded.</strong><br>{{ cfg.error }}</div>
+    {% endif %}
+
+    <form id="form">
+      <label for="mode">Analysis mode</label>
+      <select id="mode" disabled><option>Image</option></select>
+
+      <label for="file">Choose media</label>
+      <input type="file" id="file" name="file" accept="image/*">
+      <p class="small">Up to 20 MiB &middot; images up to 20 MP &middot; JPG, PNG, WEBP, BMP.</p>
+      <img id="preview" alt="" hidden>
+
+      <label for="band">
+        Uncertain band: &plusmn;<span id="bandVal">{{ '%.2f'|format(cfg.band) }}</span> around the threshold
+        ({{ '%.2f'|format(cfg.threshold) }})
+      </label>
+      <input type="range" id="band" name="band" min="0" max="0.30" step="0.01" value="{{ cfg.band }}">
+      <p class="small" id="bandHelp"></p>
+
+      <label class="check"><input type="checkbox" id="compare" name="compare">
+        Compare against the base models</label>
+      <p class="small">Runs {% for k, v in baselines.items() %}{{ v }}{% if not loop.last %} and {% endif %}{% endfor %}
+        on the same image. The first comparison downloads them (about 350 MB each).</p>
+
+      <button type="submit" id="go">Analyse image</button>
+    </form>
+
+    <hr>
+    <h3>Current model</h3>
+    <p class="small">{{ cfg.model or 'not loaded' }}. Threshold {{ '%.2f'|format(cfg.threshold) }} was chosen on the
+      validation set only. Uploads are processed in memory and not saved.</p>
+  </section>
+
+  <section class="right">
+    <h2>Evidence &amp; assessment</h2>
+    <div id="empty" class="muted">Choose an image and press Analyse.</div>
+    <div id="out" hidden>
+      <p class="small" id="meta"></p>
+      <div id="badge" class="badge"></div>
+
+      <h3>Our model</h3>
+      <div class="bar"><div class="zone real" id="zReal"></div><div class="zone unc" id="zUnc"></div><div class="zone fake" id="zFake"></div><div class="marker" id="marker"></div></div>
+      <div class="scale"><span>0 (real)</span><span id="thrLabel"></span><span>1 (fake)</span></div>
+      <p id="scoreLine"></p>
+
+      <div id="cmpWrap" hidden>
+        <h3>Base models on the same image</h3>
+        <table><thead><tr><th>Model</th><th>P(fake)</th><th>Verdict</th></tr></thead><tbody id="cmpBody"></tbody></table>
+        <p class="small">Base models are plain classifiers: they have no tuned threshold or uncertain band (verdict at 0.50).</p>
+      </div>
+
+      <hr>
+      <ul class="notes">
+        <li>Scores are uncalibrated model outputs; the threshold and band are provisional.</li>
+        <li>This detector was trained only on ChatGPT-generated faces. It may miss other generators, face swaps or video deepfakes.</li>
+        <li>Real training images were mostly FFHQ portraits, so varied real photos may be scored less reliably.</li>
+        <li>A small evaluation does not establish accuracy. UNCERTAIN means the score is too close to the threshold to commit.</li>
+      </ul>
+    </div>
+    <div id="err" class="warn" hidden></div>
+  </section>
+</main>
+
+<script>window.CFG = {{ cfg|tojson }};</script>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

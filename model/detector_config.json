@@ -1,0 +1,28 @@
+{
+  "kind": "clip_lr",
+  "pipeline": "fivecrop",
+  "threshold": 0.5044323242703957,
+  "band": 0.1,
+  "display_name": "CLIP ViT-L/14 + logistic regression (5-crop @224)",
+  "mean": [
+    0.48145466,
+    0.4578275,
+    0.40821073
+  ],
+  "std": [
+    0.26862954,
+    0.26130258,
+    0.27577711
+  ],
+  "labels": {
+    "0": "real",
+    "1": "fake"
+  },
+  "candidate": "A_fivecrop",
+  "val_auc": 1.0,
+  "input": "preprocess_512 -> 5-crop @224",
+  "created": "2026-11-28 17:58:21",
+  "seed": 42,
+  "clip_name": "openai/clip-vit-large-patch14",
+  "C": 3.1622776601683795
+}
