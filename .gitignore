@@ -2,3 +2,7 @@
 __pycache__/
 *.pyc
 .env
+# Audio model weights are too large for git (1.26 GB)
+audio_model/*.safetensors
+audio_model/*.pt
+audio_model/.cache/

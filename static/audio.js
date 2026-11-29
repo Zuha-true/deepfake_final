@@ -1,5 +1,6 @@
 (() => {
   const audio$ = (id) => document.getElementById(id);
+  const setText = (id, text) => { const el = audio$(id); if (el) el.textContent = text; };
   const form = audio$("form");
   const mode = audio$("mode");
   const imageModeButton = audio$("mode-image");
@@ -17,6 +18,38 @@
   let audioDuration = 0;
   let audioBusy = false;
   let selectionId = 0;
+  let audioModel = "xlsr";
+
+  const AUDIO_MODELS = {
+    xlsr: {
+      help: "wav2vec2 XLS-R 300M + AASIST. Scores the central 5 seconds of the clip.",
+      note: "Model: wav2vec2 XLS-R 300M + AASIST.",
+      input: "Only the central 5 seconds are scored. Short, noisy or music-heavy clips are less reliable.",
+      analysed: (r) => `Clip length ${r.duration_seconds} s; analysed ${r.analysed_seconds} s (central segment, mono 16 kHz).`,
+    },
+    rf: {
+      help: "RandomForest on MFCC and spectral features. Averages one-second windows of the whole clip after removing silence.",
+      note: "Model: RandomForest on 26 MFCC/spectral features (librosa).",
+      input: "Silence is trimmed, then every full one-second window is scored and averaged. Short or noisy clips are less reliable.",
+      analysed: (r) => `Clip length ${r.duration_seconds} s; analysed ${r.windows} one-second window${r.windows === 1 ? "" : "s"} of speech (mono 22.05 kHz).`,
+    },
+  };
+  const modelButtons = document.querySelectorAll("[data-audio-model]");
+
+  function setAudioModel(key) {
+    if (audioBusy || !AUDIO_MODELS[key]) return;
+    audioModel = key;
+    modelButtons.forEach((button) => {
+      const active = button.dataset.audioModel === key;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+    setText("audio-model-help", AUDIO_MODELS[key].help);
+    const out = audio$("audio-out");
+    if (out) out.hidden = true;  // a previous result belongs to the other model
+  }
+  modelButtons.forEach((button) => button.addEventListener("click", () => setAudioModel(button.dataset.audioModel)));
+  setAudioModel(audioModel);
 
   const imageOnly = [
     audio$("file").previousElementSibling,
@@ -56,7 +89,7 @@
     audio$("audio-error").hidden = true;
     audio$("analysis-heading").textContent = useAudio ? "Examine audio" : "Examine an image";
     audio$("analysis-help").textContent = useAudio
-      ? "Upload a voice clip (at least 3 seconds). The model averages predictions across one-second windows."
+      ? "Upload a voice clip (WAV or MP3, at least 3 seconds). The model scores the central 5 seconds of speech."
       : "A detector fine-tuned on ChatGPT-generated faces. Scores are model scores, not verified probabilities.";
     submitImageButton.hidden = useAudio;
     submitImageButton.textContent = "Analyse image";
@@ -81,6 +114,7 @@
     mode.disabled = value;
     imageModeButton.disabled = value;
     audioModeButton.disabled = value;
+    modelButtons.forEach((button) => { button.disabled = value; });
     sendButton.classList.toggle("audio-sending", value);
     audio$("audio-send-icon").hidden = value;
     const sendLabel = audio$("audio-send-label");
@@ -182,8 +216,14 @@
       setBusy(true);
       const body = new FormData();
       body.append("file", selectedFile, selectedFile.name);
+      body.append("model", audioModel);
       const response = await fetch("/api/analyse_audio", { method: "POST", body });
-      const result = await response.json();
+      let result;
+      try {
+        result = await response.json();
+      } catch (_) {
+        result = { error: `The server returned an unexpected response (HTTP ${response.status}). Check the server console.` };
+      }
       audio$("audio-out").hidden = false;
       if (!response.ok || result.error) {
         audio$("audio-result-content").hidden = true;
@@ -192,20 +232,24 @@
         return;
       }
       audio$("audio-result-content").hidden = false;
-      const isReal = result.label === "REAL";
+      const isFake = result.verdict === "FAKE";
       const badge = audio$("audio-badge");
-      badge.textContent = result.label;
-      badge.className = `audio-result-badge ${isReal ? "audio-result-real" : "audio-result-fake"}`;
-      audio$("audio-confidence").textContent = `Confidence: ${Math.round(result.confidence * 100)}%`;
-      const track = audio$("audio-confidence-track");
-      track.classList.toggle("audio-result-fake", !isReal);
-      track.classList.toggle("audio-result-real", isReal);
-      audio$("audio-confidence-bar").style.width = `${Math.round(result.confidence * 100)}%`;
-      audio$("audio-duration-result").textContent = `Analysed ${result.windows_analysed} seconds of audio`;
+      badge.textContent = result.verdict;
+      badge.className = `audio-result-badge ${isFake ? "audio-result-fake" : "audio-result-real"}`;
+      const pct = (x) => `${(x * 100).toFixed(1)}%`;
+      audio$("audio-fake-value").textContent = `${pct(result.fake_probability)} (${result.fake_probability.toFixed(4)})`;
+      audio$("audio-fake-bar").style.width = pct(result.fake_probability);
+      audio$("audio-bonafide-value").textContent = `${pct(result.bonafide_score)} (${result.bonafide_score.toFixed(4)})`;
+      audio$("audio-bonafide-bar").style.width = pct(result.bonafide_score);
+      audio$("audio-meta").textContent = `Completed in ${result.seconds} seconds.`;
+      const info = AUDIO_MODELS[result.model_key] || AUDIO_MODELS.xlsr;
+      setText("audio-duration-result", info.analysed(result));
+      setText("audio-note-model", info.note);
+      setText("audio-note-input", info.input);
     } catch (_) {
       audio$("audio-out").hidden = false;
       audio$("audio-result-content").hidden = true;
-      audio$("audio-error").textContent = "Could not reach the server";
+      audio$("audio-error").textContent = "Could not reach the server. Check that `python app.py` is still running; if it stopped, its console shows why (often low memory).";
       audio$("audio-error").hidden = false;
     } finally {
       setBusy(false);
