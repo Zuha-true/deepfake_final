@@ -73,8 +73,11 @@ th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
 .audio-result-real{color:var(--green);background:var(--greenbg);border-color:#9cc8ab}
 .audio-result-fake{color:var(--red);background:var(--redbg);border-color:#d9a3a3}
 .audio-confidence-track{height:18px;max-width:520px;overflow:hidden;border:1px solid var(--line);border-radius:9px;background:var(--bg)}
-#audio-confidence-bar{height:100%;width:0;background:var(--green);transition:width .2s ease}
-#audio-confidence-track.audio-result-fake #audio-confidence-bar{background:var(--red)}
+.audio-score-row{display:flex;justify-content:space-between;max-width:520px;margin:14px 0 6px;font-size:14px}
+.audio-score-bar{height:100%;width:0;background:var(--green);transition:width .2s ease}
+.audio-confidence-track.audio-result-fake .audio-score-bar{background:var(--red)}
+.audio-confidence-track.audio-result-real,.audio-confidence-track.audio-result-fake{background:var(--bg)}
 .audio-caution{margin-top:14px;color:var(--muted);font-size:13px}
 .audio-server-error{margin:12px 0;padding:11px 13px;border:1px solid #dcc47a;border-radius:8px;background:var(--amberbg);color:#594200;font-size:14px}
 @media(max-width:520px){#audio-controls.audio-card{padding:18px}.audio-message-bubble{gap:9px;padding:10px}.audio-preview-row{gap:6px}.audio-icon-button{width:36px;height:36px}.audio-send-button{min-width:120px;padding:12px 14px}}
+.audio-model-switch{margin-bottom:6px}
