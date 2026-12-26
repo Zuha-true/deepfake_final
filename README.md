@@ -47,9 +47,9 @@ This command starts Flask's local development server, bound to `127.0.0.1`. Publ
 
 ## Image mode
 
-Upload a JPG, PNG, WEBP, or BMP image. The upload limit is 20 MiB and 20 megapixels. Images are processed in memory. Preprocessing fixes orientation, converts to RGB, resizes and center-crops to 512 × 512, then makes a JPEG quality-95 round trip. The detector scores five 224 × 224 crops with frozen CLIP ViT-L/14 features and a logistic-regression classifier.
+Upload a JPG, PNG, WEBP, or BMP image. The upload limit is 20 MiB and 20 megapixels. Images are processed in memory. Preprocessing fixes orientation, converts to RGB, resizes and center-crops to 512 × 512, then makes a JPEG quality-95 round trip. The detector scores the whole preprocessed image, resized to 224 × 224, with frozen CLIP ViT-L/14 features and a logistic-regression classifier.
 
-The model returns P(fake). Its validation-selected threshold is approximately 0.504; the default uncertainty band is ±0.10. Scores above the band are labeled FAKE, scores below it REAL, and scores inside it UNCERTAIN. The band can be adjusted in the UI. Scores are not calibrated probabilities.
+The model returns P(fake). Its validation-selected threshold is approximately 0.467; the default uncertainty band is ±0.10. Scores above the band are labeled FAKE, scores below it REAL, and scores inside it UNCERTAIN. The band can be adjusted in the UI. Scores are not calibrated probabilities.
 
 The optional comparison runs Deep-Fake-Detector-v2 and `deepfake_vs_real_image_detection` on the same preprocessed image.
 
@@ -63,7 +63,7 @@ Use at least 3 seconds of speech; 5 to 8 seconds is recommended. Conversion need
 
 ## Data and limitations
 
-The image model card reports 176 ChatGPT-generated fake faces and 110 real FFHQ portraits (286 images total): 200 training, 44 validation, and 42 test images. The test score was 100% on those 42 images, but that small test is not evidence of real-world accuracy. The model was trained on one image generator, real images came from FFHQ, and no out-of-distribution evaluation was run. It may behave differently on other generators, real-world portrait sources, compression, or non-face images. See [model/model_card.md](model/model_card.md) and [docs/TRAINING_EXPLAINED.md](docs/TRAINING_EXPLAINED.md).
+The image model card reports 366 ChatGPT-generated fake faces, 110 real FFHQ portraits and 92 own real photos (568 images total): 397 training, 86 validation, and 85 test images. On the 85 test images accuracy was 98.8% (95% CI 96–100%), recall on fakes 100% (55/55), and false-positive rate 3.3% (1 of 30 reals, an FFHQ image); no test image fell in the UNCERTAIN band. The test set is small and not evidence of real-world accuracy. The model was trained on one image generator, real images are FFHQ plus the project's own photos, and no out-of-distribution evaluation was run. It may behave differently on other generators, real-world portrait sources, compression, or non-face images. See [model/model_card.md](model/model_card.md) and [docs/TRAINING_EXPLAINED.md](docs/TRAINING_EXPLAINED.md).
 
 The audio model is described as having a small training set, but this repository does not document its dataset, split, or evaluation metrics. Performance on unseen speakers, recording conditions, languages, and audio generators is unknown.
 
