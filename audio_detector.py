@@ -1,14 +1,18 @@
-"""Audio deepfake detection with a choice of two models (one runs per request, scores are not combined).
+"""Audio deepfake detection with AASIST4 (lab260/AASIST4).
 
-- "xlsr": XLS-R + AASIST (eliya/forensics_0.3B_xlsr_wild_deepfake_classifier), code unchanged in
-  audio_model/. Scores the 5-second centre segment, mono 16 kHz, peak-normalised.
-  FAKE if fake_probability >= 0.5. This is the default and behaves exactly as before.
-- "rf": RandomForest (model/audio_rf.joblib) on 26 librosa features (chroma, RMS, spectral
-  centroid/bandwidth/rolloff, ZCR, 20 MFCC means) per 1-second window at 22.05 kHz, averaged
-  over the silence-trimmed clip. FAKE if fake_probability >= 0.5, as in the original RF code.
+One model, one path. AASIST4 scores the clip and the app reports its fake probability
+against AASIST4's own decision point, a fake probability of 0.691 (the published logit
+threshold is -0.8046875), not against a blanket 0.5.
+
+The two earlier audio models (XLS-R and a RandomForest) and the fused answer they fed
+were removed from this branch: neither separated real voices from modern generated
+speech on our own clips, and combining them could not fix that. The history is in
+docs/APPROACH.md; the code is kept on the audio-ensemble-aasist4 branch.
 """
-import gc
+import array
+import importlib.util
 import logging
+import math
 import os
 import shutil
 import subprocess
@@ -16,284 +20,251 @@ import sys
 import tempfile
 import threading
 import time
+import wave
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 HERE = Path(__file__).resolve().parent
-AUDIO_MODEL_DIR = Path(os.environ.get("AUDIO_MODEL_DIR", HERE / "audio_model"))
-CHECKPOINT = Path(os.environ.get("AUDIO_CHECKPOINT", AUDIO_MODEL_DIR / "checkpoint_epoch_4.safetensors"))
-MODEL_NAME = "eliya/forensics_0.3B_xlsr_wild_deepfake_classifier"
 
-SAMPLE_RATE = 16000
-SEGMENT_SECONDS = 5.0
-MIN_SECONDS = 3.0
-THRESHOLD = 0.5  # same rule as inference.py: fake_probability >= 0.5 -> FAKE
+AASIST4_KEY = "aasist4"
+AASIST4_MODEL = "lab260/AASIST4"
+AASIST4_SCORER = Path(os.environ.get("AASIST4_SCORER", HERE / "tools" / "aasist4_score.py"))
+# Optional: a local AASIST4 folder (skips the download) and where to put the download.
+AASIST4_MODEL_PATH = os.environ.get("AASIST4_MODEL_PATH") or None
+AASIST4_CACHE_DIR = os.environ.get("AASIST4_CACHE_DIR") or None
 
-RF_PATH = Path(os.environ.get("AUDIO_RF_PATH", HERE / "model" / "audio_rf.joblib"))
-RF_SAMPLE_RATE = 22050
-RF_WINDOW = RF_SAMPLE_RATE  # 1-second windows, as in training
-RF_MODEL_NAME = "RandomForest (librosa MFCC + spectral features)"
+SAMPLE_RATE = 16000  # AASIST4's input rate
+MIN_SECONDS = 3.0  # shorter clips are looped, so the model mostly hears repetition
+WINDOW_SECONDS = 4.04  # 64,600 samples at 16 kHz, the window AASIST4 sees
 
-MODELS = {"xlsr": MODEL_NAME, "rf": RF_MODEL_NAME}
-DEFAULT_MODEL = "xlsr"
 ALLOWED_EXTENSIONS = {"wav", "mp3", "flac", "ogg", "m4a", "aac", "opus", "webm", "mpeg"}
 
 
 class AudioModelUnavailable(RuntimeError):
-    """The model could not be loaded (missing files, packages or backbone download)."""
+    """The model could not be loaded (missing files, packages or weights)."""
 
 
 _load_lock = threading.Lock()
-_infer_lock = threading.Lock()
-_state = {"model": None, "device": None, "inference": None, "rf": None}
+_state = {"aasist4": None}
 
 
-def _import_inference():
-    """Import audio_model/inference.py (which does `from model import DeepfakeDetector`)."""
-    if _state["inference"] is None:
-        path = str(AUDIO_MODEL_DIR)
-        if path not in sys.path:
-            sys.path.insert(0, path)
-        import inference  # noqa: E402  (audio_model/inference.py)
-        _state["inference"] = inference
-    return _state["inference"]
+# --- AASIST4 ---------------------------------------------------------------
+# Loaded once per process from tools/aasist4_score.py, so the download preflight,
+# the five-file fetch and the logit handling live in one place. The file is found
+# from this module's own location, never from the working directory.
+# Reloading it per request costs about 13 seconds on CPU.
 
+def _aasist4_class():
+    """Import Aasist4 from tools/aasist4_score.py by file path.
 
-def _download_checkpoint():
-    """Fetch the checkpoint (1.26 GB) from Hugging Face into its expected path, once.
-
-    The file is too large for git, so a fresh clone gets it here on first use.
+    The path comes from this file's own location, not from the working directory, and
+    the module is loaded from that exact file. A plain `import aasist4_score` would
+    need tools/ on sys.path, which it is not when app.py runs from the repository root
+    (tools/ is not a package), and it could pick up a different copy that happens to be
+    installed. Loading by path also reports the real reason when the file is missing.
     """
-    if os.environ.get("AUDIO_CHECKPOINT"):
-        raise AudioModelUnavailable(f"Audio checkpoint not found at {CHECKPOINT} (set by AUDIO_CHECKPOINT).")
-    try:
-        from huggingface_hub import hf_hub_download
-    except ModuleNotFoundError as exc:
-        raise AudioModelUnavailable("huggingface_hub is missing. Run `pip install -r requirements.txt`.") from exc
-    logger.info("Audio checkpoint missing: downloading %s from %s (about 1.3 GB)...", CHECKPOINT.name, MODEL_NAME)
-    print(f"Downloading audio checkpoint {CHECKPOINT.name} from Hugging Face (about 1.3 GB, first run only)...")
-    try:
-        hf_hub_download(MODEL_NAME, CHECKPOINT.name, local_dir=str(CHECKPOINT.parent))
-    except Exception as exc:
+    path = Path(AASIST4_SCORER).expanduser()
+    if not path.is_file():
         raise AudioModelUnavailable(
-            f"Could not download the audio checkpoint ({exc}). Download {CHECKPOINT.name} from "
-            f"https://huggingface.co/{MODEL_NAME} and put it in {CHECKPOINT.parent}.") from exc
-    if not CHECKPOINT.exists():
-        raise AudioModelUnavailable(f"Download finished but {CHECKPOINT} is still missing.")
-
-
-def get_model():
-    """Load the detector once and reuse it for every request."""
-    with _load_lock:
-        if _state["model"] is not None:
-            return _state["model"], _state["device"]
-        if not CHECKPOINT.exists():
-            _download_checkpoint()
+            f"AASIST4 scorer not found at {path}. Copy aasist4_score.py into the "
+            "repository's tools/ folder, or set AASIST4_SCORER to its path."
+        )
+    if str(path.parent) not in sys.path:
+        sys.path.insert(0, str(path.parent))
+    module = sys.modules.get("aasist4_score")
+    if module is None:
+        spec = importlib.util.spec_from_file_location("aasist4_score", path)
+        if spec is None or spec.loader is None:
+            raise AudioModelUnavailable(f"Could not load the AASIST4 scorer from {path}.")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["aasist4_score"] = module
         try:
-            import torch
-            inference = _import_inference()
-            from model import DeepfakeDetector
-        except ModuleNotFoundError as exc:
+            spec.loader.exec_module(module)
+        except Exception as exc:
+            sys.modules.pop("aasist4_score", None)
             raise AudioModelUnavailable(
-                f"Audio model dependencies are missing ({exc.name}). Run `pip install -r requirements.txt`.") from exc
-        except ImportError as exc:
-            raise AudioModelUnavailable(f"Could not import the audio model code: {exc}") from exc
-
-        t0 = time.time()
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-        # DeepfakeDetector() fetches the facebook/wav2vec2-xls-r-300m backbone (~1.2 GB) on first run.
-        model = DeepfakeDetector().to(device).eval()
-        # Absolute path, so inference.load_state_dict finds the local file and never downloads it.
-        model.load_state_dict(inference.load_state_dict(str(CHECKPOINT)), strict=False)
-        gc.collect()  # release the temporary 1.26 GB state dict straight away
-        _state["model"], _state["device"] = model, device
-        logger.info("Audio model loaded on %s in %.1fs", device, time.time() - t0)
-        return model, device
+                f"Could not import the AASIST4 scorer from {path}: {exc}"
+            ) from exc
+    scorer = getattr(module, "Aasist4", None)
+    if scorer is None:
+        raise AudioModelUnavailable(f"{path} does not define Aasist4.")
+    return scorer
 
 
-def get_rf():
-    """Load the RandomForest and its feature order once."""
+def _aasist4():
+    """The AASIST4 scorer, loaded on first use and reused after that.
+
+    Calls the class the way tools/aasist4_score.py documents it:
+    Aasist4(model_path=None, device="cpu", window="start", invert=False, cache_dir=None),
+    then scorer.score_files(paths, batch_size=4) returning a list of
+    {"score": logit, "p_fake": probability, "label": "bonafide"|"spoof"}.
+    """
     with _load_lock:
-        if _state["rf"] is None:
-            if not RF_PATH.exists():
-                raise AudioModelUnavailable(f"RandomForest model not found at {RF_PATH}.")
+        if _state["aasist4"] is None:
+            Aasist4 = _aasist4_class()
+            if not hasattr(Aasist4, "score_files"):
+                raise AudioModelUnavailable(
+                    f"{AASIST4_SCORER} defines Aasist4 but it has no score_files() method, so it "
+                    "is not the scorer this app expects. Replace it with the aasist4_score.py "
+                    "from tools/ in the repository."
+                )
+            options = {"window": "start"}
+            if AASIST4_MODEL_PATH:
+                options["model_path"] = AASIST4_MODEL_PATH
+            if AASIST4_CACHE_DIR:
+                options["cache_dir"] = AASIST4_CACHE_DIR
             try:
-                import joblib
-            except ModuleNotFoundError as exc:
-                raise AudioModelUnavailable(f"Audio model dependencies are missing ({exc.name}).") from exc
-            rf, features = joblib.load(RF_PATH)
-            # Class 1 is REAL in the training labels; look up its column rather than assume it.
-            real_col = list(rf.classes_).index(1)
-            _state["rf"] = (rf, list(features), real_col)
-            logger.info("RandomForest audio model loaded (%d trees)", rf.n_estimators)
-        return _state["rf"]
+                _state["aasist4"] = Aasist4(**options)
+            except AudioModelUnavailable:
+                raise
+            except TypeError as exc:
+                raise AudioModelUnavailable(
+                    f"Aasist4(...) in {AASIST4_SCORER} rejected the arguments this app passes "
+                    f"({', '.join(sorted(options))}): {exc}"
+                ) from exc
+            except Exception as exc:  # aasist4_score.Unavailable carries its own message
+                raise AudioModelUnavailable(str(exc)) from exc
+        return _state["aasist4"]
 
 
-def load_all():
-    """Load both models (used by the app's preload thread) so either choice answers quickly."""
-    get_rf()
-    get_model()
+def _score_one(scorer, path):
+    """Score one file with the AASIST4 scorer and return its score dict.
 
-
-def import_model_code():
-    """Import torch/transformers and the model code. Call this from the main thread before any
-    worker thread starts: transformers resolves its classes lazily, and two threads importing it
-    at the same time can fail with "cannot import name 'Wav2Vec2Model' from 'transformers'"."""
-    _import_inference()
-
-
-def _decode(path):
-    """Decode an audio file to a float32 tensor (channels, samples) and its sample rate.
-
-    soundfile handles WAV, FLAC, OGG and MP3 directly; other formats (M4A, AAC, WEBM...)
-    are converted to WAV with ffmpeg when it is installed.
+    One place for the call, so a scorer whose API does not match reports what it
+    returned instead of failing later with a 500.
     """
-    import numpy as np
-    import soundfile as sf
-    import torch
-
-    def read(p):
-        data, sr = sf.read(str(p), dtype="float32", always_2d=True)  # (frames, channels)
-        return torch.from_numpy(np.ascontiguousarray(data.T)), sr
-
     try:
-        return read(path)
-    except Exception:
-        pass
-    if shutil.which("ffmpeg") is None:
-        raise ValueError("This audio file could not be read. Use WAV or MP3, or install ffmpeg for other formats.")
-    fd, wav_path = tempfile.mkstemp(suffix=".wav")
-    os.close(fd)
-    try:
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(path), "-c:a", "pcm_f32le", wav_path],
-                       check=True, capture_output=True, timeout=60)
-        return read(wav_path)
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, RuntimeError, OSError):
-        raise ValueError("This audio file could not be read. It may be corrupted or in an unsupported format.")
-    finally:
-        Path(wav_path).unlink(missing_ok=True)
+        results = scorer.score_files([str(path)])
+    except AudioModelUnavailable:
+        raise
+    except Exception as exc:
+        raise AudioModelUnavailable(str(exc)) from exc
+    if not results:
+        raise AudioModelUnavailable(f"AASIST4 returned no score for {Path(path).name}.")
+    result = results[0]
+    if not isinstance(result, dict) or "score" not in result or "p_fake" not in result:
+        raise AudioModelUnavailable(
+            f"{AASIST4_SCORER.name} returned {type(result).__name__} from score_files(); this app "
+            "expects a dict with 'score' and 'p_fake'."
+        )
+    return result
 
 
-def _prepare(wav, orig_sr):
-    """Same steps as audio_model/inference.py load_audio(), applied to an already-decoded tensor."""
-    import torchaudio
-
-    if wav.shape[0] > 1:
-        wav = wav.mean(0, keepdim=True)
-    wav = wav.squeeze(0)
-    if orig_sr != SAMPLE_RATE:
-        wav = torchaudio.functional.resample(wav, orig_sr, SAMPLE_RATE)
-    wav = wav / (wav.abs().max() + 1e-8)
-    n, cur = int(SEGMENT_SECONDS * SAMPLE_RATE), wav.shape[0]
-    if cur < n:
-        wav = wav.repeat((n + cur - 1) // cur)[:n]
-    elif cur > n:
-        s = (cur - n) // 2
-        wav = wav[s:s + n]
-    return wav
+def _sigmoid(x):
+    if x >= 0:
+        return 1.0 / (1.0 + math.exp(-x))
+    z = math.exp(x)
+    return z / (1.0 + z)
 
 
-def analyse_audio(file_storage, model=DEFAULT_MODEL):
-    """Score an uploaded audio file with one model ("xlsr" or "rf").
+def aasist4_threshold(scorer):
+    """AASIST4's own decision point, expressed as a fake probability."""
+    return _sigmoid(-float(getattr(scorer, "threshold", -0.8046875)))
 
-    Raises ValueError for bad input, AudioModelUnavailable for model problems.
+
+def preload():
+    """Load the model once, called from the app's preload thread."""
+    _aasist4()
+
+
+# --- one clip --------------------------------------------------------------
+
+def _upload_to_temp(file_storage, suffix):
+    fd, tmp_path = tempfile.mkstemp(suffix=suffix)
+    with os.fdopen(fd, "wb") as out:
+        shutil.copyfileobj(file_storage.stream, out)
+    return Path(tmp_path)
+
+
+def _to_wav16k(source, target):
+    """Convert any accepted format to mono 16 kHz 16-bit WAV with ffmpeg.
+
+    AASIST4 wants mono 16 kHz audio. Converting here means every format the page
+    accepts reaches the model in the same shape, and the duration and silence checks
+    below can read a plain WAV without pulling in an audio library.
     """
-    if model not in MODELS:
-        raise ValueError(f"Unknown audio model '{model}'. Choose one of: {', '.join(MODELS)}.")
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        raise ValueError("Audio conversion requires ffmpeg. Install it with `brew install ffmpeg`.")
+    try:
+        subprocess.run(
+            [ffmpeg, "-y", "-loglevel", "error", "-i", str(source), "-vn",
+             "-ac", "1", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le", "-f", "wav", str(target)],
+            check=True, capture_output=True, text=True, timeout=180,
+        )
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or "").strip().splitlines()
+        raise ValueError(
+            "Could not convert this audio file." + (f" {detail[-1]}" if detail else "")
+        ) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError("Converting this audio file took too long. Try a shorter clip.") from exc
+
+
+def _duration_and_peak(path):
+    """Duration in seconds and the loudest sample in the first five seconds."""
+    with wave.open(str(path), "rb") as wav:
+        frames = wav.getnframes()
+        rate = wav.getframerate() or SAMPLE_RATE
+        duration = frames / float(rate)
+        probe = wav.readframes(min(frames, int(rate * 5)))
+    samples = array.array("h")
+    samples.frombytes(probe[: len(probe) - (len(probe) % 2)])
+    peak = max((abs(value) for value in samples), default=0)
+    return duration, peak
+
+
+def analyse_audio_aasist4(file_storage):
+    """Score an uploaded clip with AASIST4, at AASIST4's own threshold.
+
+    Raises ValueError for bad input and AudioModelUnavailable for model problems.
+    """
     filename = file_storage.filename or ""
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if ext not in ALLOWED_EXTENSIONS:
-        raise ValueError("Unsupported audio type. Use WAV or MP3 (FLAC, OGG, M4A, AAC, OPUS, WEBM also accepted).")
+        raise ValueError(
+            "Unsupported audio type. Use WAV or MP3 (FLAC, OGG, M4A, AAC, OPUS, WEBM also accepted)."
+        )
 
     t0 = time.time()
-    fd, tmp_path = tempfile.mkstemp(suffix="." + ext)
+    upload_path = wav_path = None
     try:
-        with os.fdopen(fd, "wb") as out:
-            shutil.copyfileobj(file_storage.stream, out)
-        if os.path.getsize(tmp_path) == 0:
+        upload_path = _upload_to_temp(file_storage, "." + ext)
+        if os.path.getsize(upload_path) == 0:
             raise ValueError("The uploaded audio file is empty.")
-        wav, sr = _decode(tmp_path)
+        fd, wav_name = tempfile.mkstemp(suffix=".wav")
+        os.close(fd)
+        wav_path = Path(wav_name)
+        _to_wav16k(upload_path, wav_path)
+        duration, peak = _duration_and_peak(wav_path)
+        if duration < MIN_SECONDS:
+            raise ValueError(
+                f"Audio is too short ({duration:.1f} s). Please use at least "
+                f"{MIN_SECONDS:.0f} seconds of speech."
+            )
+        if peak < 3:  # 16-bit samples; 3 is about -80 dBFS, the old silence check's floor
+            raise ValueError("The audio appears to be silent.")
+
+        scorer = _aasist4()
+        result = _score_one(scorer, wav_path)
     finally:
-        Path(tmp_path).unlink(missing_ok=True)
+        for path in (upload_path, wav_path):
+            if path is not None:
+                Path(path).unlink(missing_ok=True)
 
-    duration = wav.shape[-1] / sr if sr else 0.0
-    if duration < MIN_SECONDS:
-        raise ValueError(f"Audio is too short ({duration:.1f} s). Please use at least {MIN_SECONDS:.0f} seconds of speech.")
-    if float(wav.abs().max()) < 1e-4:
-        raise ValueError("The audio appears to be silent.")
-
-    scores = score_waveform(wav, sr, model)
-    scores.update(duration_seconds=round(duration, 2), seconds=round(time.time() - t0, 2))
-    return scores
-
-
-def _score_xlsr(wav, sr):
-    """Fake probability from the XLS-R + AASIST model."""
-    import torch
-    model, device = get_model()
-    segment = _prepare(wav, sr)
-    with _infer_lock, torch.no_grad():
-        logit = model(segment.unsqueeze(0).to(device)).float()
-    return 1.0 - float(torch.sigmoid(logit).item())
-
-
-def _rf_window_features(y, features):
-    """The 26 window means in the RandomForest's named feature order (same as training)."""
-    import librosa
-    import numpy as np
-    sr = RF_SAMPLE_RATE
-    f = {
-        "chroma_stft": float(np.mean(librosa.feature.chroma_stft(y=y, sr=sr))),
-        "rms": float(np.mean(librosa.feature.rms(y=y))),
-        "spectral_centroid": float(np.mean(librosa.feature.spectral_centroid(y=y, sr=sr))),
-        "spectral_bandwidth": float(np.mean(librosa.feature.spectral_bandwidth(y=y, sr=sr))),
-        "rolloff": float(np.mean(librosa.feature.spectral_rolloff(y=y, sr=sr))),
-        "zero_crossing_rate": float(np.mean(librosa.feature.zero_crossing_rate(y=y))),
-    }
-    mfcc = librosa.feature.mfcc(y=y, sr=sr, n_mfcc=20)
-    f.update({f"mfcc{i + 1}": float(np.mean(mfcc[i])) for i in range(20)})
-    return [f[name] for name in features]
-
-
-def _score_rf(wav, sr):
-    """Fake probability from the RandomForest, averaged over 1-second windows.
-
-    Returns (None, 0) when less than one second of speech is left after silence trimming.
-    """
-    import librosa
-    import numpy as np
-    import pandas as pd
-    rf, features, real_col = get_rf()
-    y = wav.mean(0).numpy().astype(np.float32)
-    if sr != RF_SAMPLE_RATE:
-        y = librosa.resample(y, orig_sr=sr, target_sr=RF_SAMPLE_RATE)
-    y, _ = librosa.effects.trim(y, top_db=25)
-    count = len(y) // RF_WINDOW
-    if count == 0:
-        return None, 0
-    rows = [_rf_window_features(y[i * RF_WINDOW:(i + 1) * RF_WINDOW], features) for i in range(count)]
-    proba = rf.predict_proba(pd.DataFrame(rows, columns=features, dtype=np.float64))
-    return 1.0 - float(np.mean(proba[:, real_col])), count
-
-
-def score_waveform(wav, sr, model=DEFAULT_MODEL):
-    """Score a decoded (channels, samples) tensor with the chosen model only."""
-    if model == "rf":
-        fake, windows = _score_rf(wav, sr)
-        if fake is None:
-            raise ValueError("Less than 1 second of speech is left after removing silence, so the "
-                             "RandomForest cannot score this clip. Use a longer clip or the XLS-R model.")
-        analysed = {"analysed_seconds": float(windows), "windows": windows}
-    else:
-        fake = _score_xlsr(wav, sr)
-        analysed = {"analysed_seconds": round(min(wav.shape[-1] / sr, SEGMENT_SECONDS), 2)}
+    fake = float(result["p_fake"])
+    cut = aasist4_threshold(scorer)
     return {
-        "verdict": "FAKE" if fake >= THRESHOLD else "BONAFIDE",
+        "verdict": "FAKE" if fake >= cut else "REAL",
         "fake_probability": round(fake, 4),
         "bonafide_score": round(1.0 - fake, 4),
-        "threshold": THRESHOLD,
-        "model_key": model,
-        "model": MODELS[model],
-        **analysed,
+        "threshold": round(cut, 4),
+        "logit": round(float(result["score"]), 4),
+        "logit_threshold": round(float(getattr(scorer, "threshold", -0.8046875)), 4),
+        "model_key": AASIST4_KEY,
+        "model": AASIST4_MODEL,
+        "analysed_seconds": round(min(duration, WINDOW_SECONDS), 2),
+        "duration_seconds": round(duration, 2),
+        "seconds": round(time.time() - t0, 2),
     }
