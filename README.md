@@ -141,9 +141,40 @@ Test set: 85 held-out images (55 fake, 30 real).
 
 95% confidence interval on our accuracy: 96.5% to 100%. No test image fell in the UNCERTAIN band. The test set is small and comes from one image generator; see the limitations.
 
-### Audio model on our own clips
+### Audio model on a public labelled set
 
-Nine clips: five generated, four genuine. Fake probability is shown; FAKE is called at AASIST4's own threshold of 0.691.
+The full `garystafford/deepfake-audio-detection` set, scored with `tools/aasist4_score.py` on CPU at AASIST4's own threshold: logit -0.8047, a fake probability of 0.691. 1,866 clips, 933 generated and 933 genuine, English, 16 kHz mono FLAC, 2.5 to 13 seconds each.
+
+| Measure | Result |
+|---|---|
+| Generated clips caught | 927 of 933 (99.4%) |
+| Generated clips missed | 6 |
+| Genuine clips left alone | 886 of 933 |
+| Genuine clips flagged as fake | 47 (5.0% false-positive rate) |
+| Accuracy | 97.2% (1,813 of 1,866) |
+| Precision | 95.2% |
+| Recall | 99.4% |
+| Mean fake probability, generated clips | 0.9891 |
+| Mean fake probability, genuine clips | 0.2171 |
+
+Per generator, caught out of total, using the dataset card's own names for the filename prefixes (`el_`, `sp_`, `po_`, `lv_`, `hg_`, `hu_`):
+
+| Generator | Prefix | Caught |
+|---|---|---|
+| ElevenLabs voice synthesis | `el_` | 171 of 173 |
+| Speechify TTS | `sp_` | 210 of 211 |
+| Amazon Polly TTS | `po_` | 207 of 209 |
+| Luvvoice TTS | `lv_` | 155 of 156 |
+| Hexgrad Kokoro TTS | `hg_` | 68 of 68 |
+| Hume AI TTS | `hu_` | 116 of 116 |
+
+Source for the generator names and counts: the dataset card at https://huggingface.co/datasets/garystafford/deepfake-audio-detection. The card states that all 933 genuine clips come from 14 YouTube recordings (`yt_*`), so the genuine half of this evaluation is YouTube speech, not studio recordings or phone calls.
+
+Read the two rates together. The model caught 99.4% of generated speech, and it also called 5% of genuine speech fake, 47 clips out of 933. For a tool that is one signal in a decision, that second number is the one that decides whether it is usable: one in twenty real recordings would be flagged.
+
+### Direction check on our own clips
+
+Before the public set, the model was checked on nine clips from this project: five generated and four genuine. AASIST4 called all nine correctly, at the same threshold.
 
 | Clip | Fake probability | Verdict |
 |---|---|---|
@@ -154,9 +185,7 @@ Nine clips: five generated, four genuine. Fake probability is shown; FAKE is cal
 | ttsmaker | 0.9995 | FAKE |
 | genuine, four clips | 0.0354, 0.0379, 0.0228, 0.1657 | REAL |
 
-Nine of nine correct, and the classes are far apart: the worst genuine clip sits at 0.166, the weakest generated clip at 0.839. The per-clip mapping of the four genuine scores was not recorded against the clip names.
-
-The two models this replaced scored 6 of 8 and 4 of 7 on the same clips, and the fused answer 7 of 8. `docs/APPROACH.md` has those tables and why they failed.
+That check is what ruled out a model that is blind to a whole generator, and it is why AASIST4 replaced the earlier models: they scored 6 of 8 and 4 of 7 on the same clips, and the fused answer 7 of 8. `docs/APPROACH.md` has those tables and why they failed.
 
 ### Why the older models struggle, in published numbers
 
@@ -175,14 +204,24 @@ Source: the AASIST4 model card. On the older ASVspoof 2019 LA benchmark the same
 ## Limitations
 
 - The image model was trained on one generator (ChatGPT/DALL·E faces) with FFHQ and the project's own photos as real. The 85-image test set is small and no out-of-distribution test was run.
-- The audio results come from nine clips from one project. That is enough to rule out a model that is blind to a whole generator, and not enough to claim an accuracy figure.
+- The audio numbers come from one public set, in one language, at one sample rate, with clips of 2.5 to 13 seconds. The 97.2% is an accuracy on that set, not a general accuracy, and no second set has been run yet.
+- 5% of the genuine clips in that set were flagged fake, 47 of 933. On a set where a false accusation matters more than a missed fake, that rate is the number to look at, and the threshold can be moved to trade one error for the other.
+- The genuine half of that set is YouTube speech, from 14 source recordings, cut into chunks. It is not studio audio, not phone audio, and not a recording made on a laptop microphone, so real-world false positives may be higher or lower than 5%.
+- The six missed generated clips are spread across ElevenLabs (2), Amazon Polly (2), Speechify (1) and Luvvoice (1). ElevenLabs was the generator that defeated the earlier models completely, and it is still the weakest here, at 171 of 173.
 - AASIST4 is the best model here, not a solved detector. Its own card lists weak spots: commercial generators such as OpenAI, Voicemaker and ElevenLabs voices at 9 to 14% EER on VoiceWukong English, ASVspoof 5 adversarial attacks at 10.8%, unit-selection synthesis at 16.3%. It looks at about 4 seconds at a time, and it does not cover partially spoofed audio, singing, replay or streaming.
 - Scores are not calibrated probabilities. AASIST4 outputs a logit whose threshold transfers only approximately between domains; its own card says to tune the threshold on labelled data from your own domain.
 - Neither mode is forensic proof. Both return a model's opinion on one file.
 
 ## Reproducing the numbers
 
-Score a folder with AASIST4 and write a CSV (downloads the weights once, checks disk first):
+The public-set evaluation above was produced with two commands, on CPU, in about 13 minutes for the 1,866 clips:
+
+```bash
+hf download garystafford/deepfake-audio-detection --repo-type dataset --local-dir ~/data/garystafford
+python tools/aasist4_score.py --folder ~/data/garystafford/data --out garystafford.csv
+```
+
+Score any other folder the same way (the weights download once, after a free-disk check):
 
 ```bash
 python tools/aasist4_score.py --folder path/to/clips --out aasist4.csv

@@ -2,7 +2,7 @@
 
 This is the honest record of the audio side of this project. It says what we tried, what the numbers were, why each attempt failed, and what replaced it. The image model was working before this and is unchanged; everything here is about telling a real voice from a generated one.
 
-The short version: the two audio models that came with the project could not separate real voices from modern generated speech. Swapping in a newer model, AASIST4, fixed that on our clips. Combining the old models with each other did not fix it, and it was never going to. The app now ships AASIST4 alone. The three-model version, including the fused answer, is kept on the `full-three-model-audio` branch for the record.
+The short version: the two audio models that came with the project could not separate real voices from modern generated speech. Swapping in a newer model, AASIST4, fixed that: on a public labelled set of 1,866 clips it caught 927 of 933 generated clips and left 886 of 933 genuine ones alone, which is 97.2% accuracy with a 5% false-positive rate. Combining the old models with each other did not fix anything, and it was never going to. The app now ships AASIST4 alone. The three-model version, including the fused answer, is kept on the `full-three-model-audio` branch for the record.
 
 ## 1. The starting point
 
@@ -175,7 +175,46 @@ Honest limits, from the model card itself:
 - out of scope: partially spoofed audio, singing, environmental sound, replay and physical-access attacks, streaming;
 - it sees about 4 seconds at a time, so a long recording is judged on a window unless you ask for all windows.
 
-Nine out of nine on nine clips does not contradict any of that. It means the model is in a different class from the two it replaced, not that it is solved.
+Nine out of nine on nine clips does not contradict any of that, and nine clips cannot settle it either. The next section is the measurement that counts: the same model, the same threshold, on a public set of 1,866 labelled clips.
+
+## 7a. The first real evaluation
+
+Nine clips can tell you a model is not blind. They cannot tell you how good it is. The first set worth reporting came from `garystafford/deepfake-audio-detection` on Hugging Face (https://huggingface.co/datasets/garystafford/deepfake-audio-detection): 1,866 clips, 933 generated and 933 genuine, English, 16 kHz mono FLAC, 2.5 to 13 seconds each, with the generator written into each filename. The generator names and counts below are the dataset card's own.
+
+The whole set was scored with `tools/aasist4_score.py` on CPU, at the model's own threshold: logit -0.8047, a fake probability of 0.691. It took about 13 minutes.
+
+| Measure | Result |
+|---|---|
+| Generated clips caught | 927 of 933 (99.4%) |
+| Generated clips missed | 6 |
+| Genuine clips left alone | 886 of 933 |
+| Genuine clips flagged as fake | 47 (5.0% false-positive rate) |
+| Accuracy | 97.2% (1,813 of 1,866) |
+| Precision | 95.2% |
+| Recall | 99.4% |
+| Mean fake probability, generated clips | 0.9891 |
+| Mean fake probability, genuine clips | 0.2171 |
+
+Per generator, using the dataset card's own names for the filename prefixes:
+
+| Generator | Prefix | Caught |
+|---|---|---|
+| ElevenLabs voice synthesis | `el_` | 171 of 173 |
+| Speechify TTS | `sp_` | 210 of 211 |
+| Amazon Polly TTS | `po_` | 207 of 209 |
+| Luvvoice TTS | `lv_` | 155 of 156 |
+| Hexgrad Kokoro TTS | `hg_` | 68 of 68 |
+| Hume AI TTS | `hu_` | 116 of 116 |
+
+Three things to take from this, in order of importance.
+
+First, the false-positive rate is 5%. 47 genuine clips out of 933 were called fake. A model that catches 99.4% of generated speech but flags one real recording in twenty is a screening aid, not a verdict. If the cost of accusing a real person is high, the threshold has to move, and that trade is the user's to make, not the model's.
+
+Second, the misses are not spread evenly. ElevenLabs is the weakest generator at 171 of 173, and it is the same generator that defeated both earlier models outright. AASIST4 does not fail on ElevenLabs the way they did, but it is where its errors live. Amazon Polly, an older and more synthetic-sounding system, still costs two misses, which is a reminder that "modern" is not the only thing that is hard.
+
+Third, the genuine half is YouTube speech, from 14 source recordings, cut into 2.5 to 13 second chunks. That is a real-world-ish condition, but it is not studio audio, not phone audio, and not one laptop microphone. A 5% false-positive rate on YouTube speech does not transfer automatically to a phone call, a voice note, or a noisy room.
+
+What this evaluation does not say: nothing about languages other than English, nothing about clips shorter than 2.5 seconds or longer than 13, nothing about partially spoofed audio, singing, replay or streaming, and nothing about the next generator nobody has released yet.
 
 ## 8. Thresholds, and why each model keeps its own
 
@@ -242,8 +281,8 @@ That is the reason the fusion is not in the app. It matched AASIST4 on these cli
 
 ## 11. What we would do next
 
-- **Test on a public labelled set**, not nine clips. A small one that fits a laptop: `garystafford/deepfake-audio-detection`, 1,866 clips, 933 real and 933 generated, including 173 ElevenLabs clips, with the generator encoded in each filename. It is the first set where we could report a real accuracy figure per generator instead of an anecdote.
-- **Report equal error rate, not accuracy**, once there is a set big enough for it, and tune the threshold on that set rather than inheriting a published one.
+- **Run a second public set**, so 97.2% is not a single number from a single corpus. `mueller91/In-The-Wild` is the natural next one: 8.16 GB, 31,781 clips of real and fake audio of 58 public figures, in the wild, and it is a set where AASIST4 has a published figure of its own (0.98% EER) to compare against.
+- **Report equal error rate next to accuracy**, and tune the threshold on labelled data for the domain it will be used in. At 0.691 the model trades 6 missed fakes for 47 flagged real clips; a different cut moves that balance.
 - **Score the whole recording** when a clip is longer than the four-second window, instead of judging the first window. `tools/aasist4_score.py --window all` averages windows with 50% overlap; the app does not do that yet.
 - **Keep the image and audio verdicts separate.** They are different questions about different evidence.
 
@@ -257,3 +296,4 @@ That is the reason the fusion is not in the app. It matched AASIST4 on these cli
 | AASIST4, trained across 42 corpora | 9 of 9 correct, wide margins | adopted as the default |
 | Fuse AASIST4 + XLS-R + RandomForest | 8 of 8 correct, but dilutes AASIST4's margin | built, measured, then removed from the app |
 | Ship AASIST4 alone | 9 of 9, one path, one threshold, one explanation | the version on main |
+| AASIST4 on garystafford, 1,866 clips | 927 of 933 generated caught, 47 of 933 genuine flagged, 97.2% accuracy | the reported result, with the false-positive rate stated |
