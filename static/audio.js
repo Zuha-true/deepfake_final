@@ -5,6 +5,7 @@
   const mode = audio$("mode");
   const imageModeButton = audio$("mode-image");
   const audioModeButton = audio$("mode-audio");
+  const liveModeButton = audio$("mode-live");
   const controls = audio$("audio-controls");
   const fileInput = audio$("audio-file");
   const player = audio$("audio-player");
@@ -42,31 +43,42 @@
 
   function setMode() {
     const useAudio = mode.value === "audio";
-    if (useAudio && imageState === null) {
+    const useLive = mode.value === "live";
+    const notImage = useAudio || useLive;
+    if (notImage && imageState === null) {
       imageState = [audio$("empty").hidden, audio$("out").hidden, audio$("err").hidden];
       audio$("empty").hidden = true;
       audio$("out").hidden = true;
       audio$("err").hidden = true;
-    } else if (!useAudio && imageState !== null) {
+    } else if (!notImage && imageState !== null) {
       [audio$("empty").hidden, audio$("out").hidden, audio$("err").hidden] = imageState;
       imageState = null;
     }
-    imageOnly.forEach((element) => { element.hidden = useAudio; });
+    imageOnly.forEach((element) => { element.hidden = notImage; });
     controls.hidden = !useAudio;
-    imageModeButton.classList.toggle("active", !useAudio);
+    imageModeButton.classList.toggle("active", !notImage);
     audioModeButton.classList.toggle("active", useAudio);
-    imageModeButton.setAttribute("aria-pressed", String(!useAudio));
+    if (liveModeButton) liveModeButton.classList.toggle("active", useLive);
+    imageModeButton.setAttribute("aria-pressed", String(!notImage));
     audioModeButton.setAttribute("aria-pressed", String(useAudio));
+    if (liveModeButton) liveModeButton.setAttribute("aria-pressed", String(useLive));
     imageModeButton.disabled = mode.disabled;
     audioModeButton.disabled = mode.disabled;
+    if (liveModeButton) liveModeButton.disabled = mode.disabled;
     audio$("audio-out").hidden = true;
     audio$("audio-error").hidden = true;
-    audio$("analysis-heading").textContent = useAudio ? "Examine audio" : "Examine an image";
-    audio$("analysis-help").textContent = useAudio
-      ? "Upload a voice clip (WAV or MP3, at least 3 seconds). AASIST4 scores the first four seconds and calls it FAKE at its own threshold."
-      : "A detector fine-tuned on ChatGPT-generated faces. Scores are model scores, not verified probabilities.";
-    submitImageButton.hidden = useAudio;
+    audio$("analysis-heading").textContent = useLive
+      ? "Listen to a voice"
+      : useAudio ? "Examine audio" : "Examine an image";
+    audio$("analysis-help").textContent = useLive
+      ? "Records from your microphone in four-second chunks and scores each one with AASIST4. Nothing is uploaded anywhere else, and no audio is kept."
+      : useAudio
+        ? "Upload a voice clip (WAV or MP3, at least 3 seconds). AASIST4 scores the first four seconds and calls it FAKE at its own threshold."
+        : "A detector fine-tuned on ChatGPT-generated faces. Scores are model scores, not verified probabilities.";
+    submitImageButton.hidden = notImage;
     submitImageButton.textContent = "Analyse image";
+    // live.js listens for this and shows or hides its own panels
+    document.dispatchEvent(new CustomEvent("analysemode", { detail: { mode: mode.value } }));
     updateControls();
   }
 
@@ -234,6 +246,10 @@
   });
   audioModeButton.addEventListener("click", () => {
     mode.value = "audio";
+    mode.dispatchEvent(new Event("change"));
+  });
+  if (liveModeButton) liveModeButton.addEventListener("click", () => {
+    mode.value = "live";
     mode.dispatchEvent(new Event("change"));
   });
   uploadButton.addEventListener("click", () => fileInput.click());

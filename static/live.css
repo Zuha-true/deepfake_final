@@ -1,0 +1,24 @@
+/* Live audio mode. Only the pieces this mode adds; everything else reuses the
+   audio card, badge and bar styles already in style.css. */
+#live-controls.audio-card{margin-top:20px;padding:24px;border:1px solid var(--line);border-radius:18px;background:#fff}
+.live-status-row{display:flex;align-items:center;gap:10px}
+.live-dot{width:10px;height:10px;flex:0 0 auto;border-radius:50%;background:var(--red);box-shadow:0 0 0 0 rgba(138,31,31,.45);animation:live-pulse 1.6s ease-out infinite}
+.live-dot.idle{background:var(--muted);animation:none;box-shadow:none}
+@keyframes live-pulse{
+  0%{box-shadow:0 0 0 0 rgba(138,31,31,.45)}
+  70%{box-shadow:0 0 0 9px rgba(138,31,31,0)}
+  100%{box-shadow:0 0 0 0 rgba(138,31,31,0)}
+}
+.live-status{font-weight:600}
+.live-stop-button{margin:0 0 0 auto;padding:9px 16px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--ink);font-size:13px;cursor:pointer}
+.live-stop-button:hover{border-color:var(--ink)}
+.live-stop-button:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.live-table{width:100%;max-width:520px;margin:14px 0 6px;border-collapse:collapse;font-size:13px}
+.live-table th{text-align:left;font-weight:600;color:var(--muted);border-bottom:1px solid var(--line);padding:6px 8px 6px 0}
+.live-table td{padding:6px 8px 6px 0;border-bottom:1px solid var(--line)}
+.live-table td:first-child{width:56px;color:var(--muted)}
+.live-table td:last-child{width:72px;font-weight:600}
+.live-table .live-fake{color:var(--red)}
+.live-table .live-real{color:var(--green)}
+@media(max-width:520px){#live-controls.audio-card{padding:18px}.live-table{font-size:12.5px}}
+@media(prefers-reduced-motion:reduce){.live-dot{animation:none}}
