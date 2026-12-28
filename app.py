@@ -65,6 +65,23 @@ def _clamp(v, lo, hi):
     return max(lo, min(hi, v))
 
 
+@app.before_request
+def check_origin():
+    """Stop other websites from posting to this local server."""
+    origin = request.headers.get("Origin")
+    own = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
+    if origin and origin not in own and not origin.startswith("chrome-extension://"):
+        return jsonify(error="Origin not allowed."), 403
+
+
+@app.get("/api/health")
+def health():
+    # Read only: never triggers or waits for a model load.
+    return jsonify(ok=True,
+                   image_ready=_state["detector"] is not None,
+                   audio_ready=audio_detector._state["aasist4"] is not None)
+
+
 @app.get("/")
 def index():
     cfg = {}
@@ -139,8 +156,7 @@ def analyse_audio_route():
     if f is None or not f.filename:
         return jsonify(error="Choose an audio file first."), 400
     try:
-        model = request.form.get("model", audio_detector.DEFAULT_MODEL)
-        return jsonify(audio_detector.analyse_audio(f, model))
+        return jsonify(audio_detector.analyse_audio_aasist4(f))
     except ValueError as e:  # invalid, corrupted, too short or silent audio: safe to show
         return jsonify(error=str(e)), 400
     except audio_detector.AudioModelUnavailable:
@@ -163,11 +179,10 @@ def _preload_models():
     and importing it from two threads at once (page load + audio preload) can fail.
     """
     print("Loading libraries...")
-    audio_detector.import_model_code()
     from transformers import AutoImageProcessor, AutoModelForImageClassification, CLIPModel  # noqa: F401
 
     def _run():
-        for name, load in (("Image", get_detector), ("Audio", audio_detector.load_all)):
+        for name, load in (("Image", get_detector), ("Audio (AASIST4)", audio_detector.preload)):
             try:
                 load()
                 print(f"{name} model ready.")
@@ -186,3 +201,4 @@ if __name__ == "__main__":
         _preload_models()
     print(f"Open http://127.0.0.1:{PORT}")
     app.run(host="127.0.0.1", port=PORT, debug=False)
+
