@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deepfake Check</title>
+<link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <h1>Deepfake Check</h1>
+  <p id="status" role="status">Connecting to the server…</p>
+
+  <p>Right-click an image or audio clip on a page, or choose a file.</p>
+  <label for="file">Image or audio file</label>
+  <input type="file" id="file" accept="image/*,audio/*">
+
+  <button id="allow" hidden>Allow access to media on websites</button>
+
+  <section id="result" aria-live="polite" hidden>
+    <img id="preview" alt="The image being checked" hidden>
+    <h2 id="verdict"></h2>
+    <p id="score"></p>
+    <meter id="meter" min="0" max="1" hidden></meter>
+    <p id="note"></p>
+  </section>
+  <script src="sidepanel.js"></script>
+</body>
+</html>

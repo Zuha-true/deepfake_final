@@ -1,0 +1,12 @@
+:root { color-scheme: light dark; --line: #8886; --fake: #b3261e; --real: #1f7a4d; --unsure: #9a6b00; }
+body { font: 14px/1.5 system-ui, sans-serif; margin: 16px; }
+h1 { font-size: 18px; margin: 0; }
+[hidden] { display: none !important; }
+#status, #note { font-size: 12px; opacity: .8; }
+label { display: block; font-weight: 600; margin-bottom: 4px; }
+input, button, meter { width: 100%; }
+button { margin-top: 12px; padding: 8px; }
+#result { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
+#preview { max-width: 100%; max-height: 220px; }
+#verdict { font-size: 26px; margin: 8px 0 0; }
+.FAKE { color: var(--fake); } .REAL { color: var(--real); } .UNCERTAIN { color: var(--unsure); }
