@@ -92,6 +92,54 @@ def _aasist4_class():
     return scorer
 
 
+def _cache_roots():
+    """Hugging Face cache folders to look in, the most explicit first.
+
+    Mirrors tools/aasist4_score.py so the app looks where the scorer would download to.
+    """
+    roots = []
+    if AASIST4_CACHE_DIR:
+        roots.append(Path(AASIST4_CACHE_DIR).expanduser())
+    home = os.environ.get("HF_HOME")
+    if home:
+        roots.append(Path(home).expanduser() / "hub")
+    try:
+        from huggingface_hub import constants
+
+        roots.append(Path(constants.HF_HUB_CACHE))
+    except Exception:
+        roots.append(Path.home() / ".cache" / "huggingface" / "hub")
+    unique, seen = [], set()
+    for root in roots:
+        if str(root) not in seen:
+            seen.add(str(root))
+            unique.append(root)
+    return unique
+
+
+def _cached_snapshot():
+    """A complete AASIST4 snapshot already in the cache, or None.
+
+    The scorer's disk preflight runs before it looks for a local copy, so on a nearly
+    full disk an already downloaded model reads as missing. If the weights are here,
+    hand the folder to Aasist4 as model_path: the download path, and its disk check,
+    is then never entered.
+    """
+    for root in _cache_roots():
+        snapshots = root / "models--lab260--AASIST4" / "snapshots"
+        if not snapshots.is_dir():
+            continue
+        found = [
+            folder for folder in snapshots.iterdir()
+            if (folder / "model.safetensors").is_file() and (folder / "config.json").is_file()
+        ]
+        if not found:
+            continue
+        found.sort(key=lambda folder: (folder / "model.safetensors").stat().st_mtime, reverse=True)
+        return found[0]
+    return None
+
+
 def _aasist4():
     """The AASIST4 scorer, loaded on first use and reused after that.
 
@@ -112,8 +160,13 @@ def _aasist4():
             options = {"window": "start"}
             if AASIST4_MODEL_PATH:
                 options["model_path"] = AASIST4_MODEL_PATH
-            if AASIST4_CACHE_DIR:
-                options["cache_dir"] = AASIST4_CACHE_DIR
+            else:
+                cached = _cached_snapshot()
+                if cached is not None:
+                    options["model_path"] = str(cached)
+                    logger.info("AASIST4: using the weights already in %s", cached)
+                elif AASIST4_CACHE_DIR:
+                    options["cache_dir"] = AASIST4_CACHE_DIR
             try:
                 _state["aasist4"] = Aasist4(**options)
             except AudioModelUnavailable:
