@@ -65,6 +65,23 @@ def _clamp(v, lo, hi):
     return max(lo, min(hi, v))
 
 
+@app.before_request
+def check_origin():
+    """Stop other websites from posting to this local server."""
+    origin = request.headers.get("Origin")
+    own = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
+    if origin and origin not in own and not origin.startswith("chrome-extension://"):
+        return jsonify(error="Origin not allowed."), 403
+
+
+@app.get("/api/health")
+def health():
+    # Read only: never triggers or waits for a model load.
+    return jsonify(ok=True,
+                   image_ready=_state["detector"] is not None,
+                   audio_ready=audio_detector._state["aasist4"] is not None)
+
+
 @app.get("/")
 def index():
     cfg = {}

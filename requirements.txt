@@ -8,3 +8,6 @@ librosa
 joblib
 soundfile
 pandas
+torchaudio
+safetensors
+huggingface_hub

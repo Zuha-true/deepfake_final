@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deepfake Check</title>
+<link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <header>
+    <h1>Deepfake Check</h1>
+    <p id="status" role="status">Connecting…</p>
+  </header>
+
+  <section id="result" aria-live="polite" hidden>
+    <img id="preview" alt="The picture being checked" hidden>
+    <h2 id="verdict"></h2>
+    <div id="meter" hidden>
+      <div class="bar"><span id="fill"></span><span id="mark"></span></div>
+      <div class="ends"><span>Looks real</span><span>Looks fake</span></div>
+    </div>
+    <p id="score"></p>
+    <p id="note"></p>
+  </section>
+
+  <label class="upload">
+    <input type="file" id="file" accept="image/*,audio/*">
+    <strong>Choose a picture or voice clip</strong>
+    <span>from your computer</span>
+  </label>
+
+  <h3>Or check something on a web page</h3>
+  <dl>
+    <dt>A picture</dt>
+    <dd>Right-click it, then pick <b>Is this picture AI-made?</b></dd>
+    <dt>A voice in a video or audio</dt>
+    <dd>Play it, right-click the page, then pick <b>Is this voice AI?</b> On YouTube, right-click twice.</dd>
+  </dl>
+
+  <button id="allow" hidden>Allow checking pictures from websites</button>
+  <script src="sidepanel.js"></script>
+</body>
+</html>
