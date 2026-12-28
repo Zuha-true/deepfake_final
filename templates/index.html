@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Deepfake analysis</title>
 <link rel="stylesheet" href="{{ static_url('style.css') }}">
+<link rel="stylesheet" href="{{ static_url('live.css') }}">
 </head>
 <body>
 <header>
@@ -26,10 +27,12 @@
       <div class="mode-switch" role="group" aria-label="Analysis mode">
         <button type="button" id="mode-image" class="mode-option active" aria-pressed="true">Image</button>
         <button type="button" id="mode-audio" class="mode-option" aria-pressed="false">Audio</button>
+        <button type="button" id="mode-live" class="mode-option" aria-pressed="false">Live</button>
       </div>
       <select id="mode" aria-label="Analysis mode" hidden tabindex="-1">
         <option value="image">Image</option>
         <option value="audio">Audio</option>
+        <option value="live">Live</option>
       </select>
 
       <label for="file">Choose media</label>
@@ -84,6 +87,24 @@
           <p id="audio-validation" class="audio-validation" role="status" hidden></p>
         </div>
         <audio id="audio-player" preload="metadata" hidden></audio>
+      </div>
+
+      <div id="live-controls" class="audio-card" hidden>
+        <div id="live-idle">
+          <button type="button" id="live-record" class="audio-upload-button" aria-label="Start listening from the microphone">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z"/><path d="M6 11a6 6 0 0 0 12 0"/><path d="M12 17v4"/></svg>
+            <span>Start listening</span>
+          </button>
+          <p class="audio-idle-hint">Records from your microphone in four-second chunks and scores each one. The microphone is released when you press Stop or leave the page, and no audio is saved: each chunk is deleted after it is scored.</p>
+        </div>
+        <div id="live-running" hidden>
+          <div class="live-status-row">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span class="live-status" id="live-status">Listening…</span>
+            <button type="button" id="live-stop" class="live-stop-button">Stop</button>
+          </div>
+        </div>
+        <p id="live-error" class="audio-validation" role="status" hidden></p>
       </div>
 
       <button type="submit" id="go">Analyse image</button>
@@ -145,12 +166,33 @@
       </div>
       <p id="audio-error" class="audio-server-error" role="alert" hidden></p>
     </div>
+
+    <div id="live-out" hidden aria-live="polite">
+      <p class="small" id="live-meta">Waiting for the first four-second chunk.</p>
+      <div id="live-badge" class="audio-result-badge"></div>
+      <h3>Live assessment</h3>
+      <div class="audio-score-row">
+        <span>Smoothed fake probability</span><strong id="live-fake-value">—</strong>
+      </div>
+      <div class="audio-confidence-track audio-result-fake"><div id="live-fake-bar" class="audio-score-bar"></div></div>
+      <p class="small" id="live-threshold"></p>
+      <table class="live-table">
+        <thead><tr><th>Chunk</th><th>Fake</th><th>Verdict</th></tr></thead>
+        <tbody id="live-rows"></tbody>
+      </table>
+      <ul class="notes">
+        <li>Each row is one four-second chunk, scored on its own with AASIST4.</li>
+        <li>The badge and the bar use the mean of the last three chunks, so a single odd chunk does not flip the verdict.</li>
+        <li>Live mode judges a few seconds at a time and is a screening aid, not proof. Use Audio mode to score a whole recording.</li>
+      </ul>
+    </div>
   </section>
 </main>
 
 <script>window.CFG = {{ cfg|tojson }};</script>
 <script src="{{ static_url('app.js') }}"></script>
 <script src="{{ static_url('audio.js') }}"></script>
+<script src="{{ static_url('live.js') }}"></script>
 </body>
 </html>
 
