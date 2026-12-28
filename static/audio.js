@@ -5,13 +5,17 @@
   const mode = audio$("mode");
   const imageModeButton = audio$("mode-image");
   const audioModeButton = audio$("mode-audio");
-  const liveModeButton = audio$("mode-live");
   const controls = audio$("audio-controls");
   const fileInput = audio$("audio-file");
   const player = audio$("audio-player");
   const submitImageButton = audio$("go");
   const uploadButton = audio$("audio-choose");
   const sendButton = audio$("audio-send");
+  const recordButton = audio$("audio-record");
+  const recordStopButton = audio$("audio-record-stop");
+  const recordingBlock = audio$("audio-recording");
+  const recordErrorNode = audio$("audio-record-error");
+  const MAX_RECORD_BYTES = 19 * 1024 * 1024;  // the route's upload limit is 20 MiB
 
   let selectedFile = null;
   let objectUrl = null;
@@ -43,42 +47,35 @@
 
   function setMode() {
     const useAudio = mode.value === "audio";
-    const useLive = mode.value === "live";
-    const notImage = useAudio || useLive;
-    if (notImage && imageState === null) {
+    if (!useAudio) {
+      stopRecordingIfActive();
+      recordingBlock.hidden = true;
+    }
+    if (useAudio && imageState === null) {
       imageState = [audio$("empty").hidden, audio$("out").hidden, audio$("err").hidden];
       audio$("empty").hidden = true;
       audio$("out").hidden = true;
       audio$("err").hidden = true;
-    } else if (!notImage && imageState !== null) {
+    } else if (!useAudio && imageState !== null) {
       [audio$("empty").hidden, audio$("out").hidden, audio$("err").hidden] = imageState;
       imageState = null;
     }
-    imageOnly.forEach((element) => { element.hidden = notImage; });
+    imageOnly.forEach((element) => { element.hidden = useAudio; });
     controls.hidden = !useAudio;
-    imageModeButton.classList.toggle("active", !notImage);
+    imageModeButton.classList.toggle("active", !useAudio);
     audioModeButton.classList.toggle("active", useAudio);
-    if (liveModeButton) liveModeButton.classList.toggle("active", useLive);
-    imageModeButton.setAttribute("aria-pressed", String(!notImage));
+    imageModeButton.setAttribute("aria-pressed", String(!useAudio));
     audioModeButton.setAttribute("aria-pressed", String(useAudio));
-    if (liveModeButton) liveModeButton.setAttribute("aria-pressed", String(useLive));
     imageModeButton.disabled = mode.disabled;
     audioModeButton.disabled = mode.disabled;
-    if (liveModeButton) liveModeButton.disabled = mode.disabled;
     audio$("audio-out").hidden = true;
     audio$("audio-error").hidden = true;
-    audio$("analysis-heading").textContent = useLive
-      ? "Listen to a voice"
-      : useAudio ? "Examine audio" : "Examine an image";
-    audio$("analysis-help").textContent = useLive
-      ? "Records from your microphone in four-second chunks and scores each one with AASIST4. Nothing is uploaded anywhere else, and no audio is kept."
-      : useAudio
-        ? "Upload a voice clip (WAV or MP3, at least 3 seconds). AASIST4 scores the first four seconds and calls it FAKE at its own threshold."
-        : "A detector fine-tuned on ChatGPT-generated faces. Scores are model scores, not verified probabilities.";
-    submitImageButton.hidden = notImage;
+    audio$("analysis-heading").textContent = useAudio ? "Examine audio" : "Examine an image";
+    audio$("analysis-help").textContent = useAudio
+      ? "Upload a voice clip (WAV or MP3, at least 3 seconds). AASIST4 scores the first four seconds and calls it FAKE at its own threshold."
+      : "A detector fine-tuned on ChatGPT-generated faces. Scores are model scores, not verified probabilities.";
+    submitImageButton.hidden = useAudio;
     submitImageButton.textContent = "Analyse image";
-    // live.js listens for this and shows or hides its own panels
-    document.dispatchEvent(new CustomEvent("analysemode", { detail: { mode: mode.value } }));
     updateControls();
   }
 
@@ -118,6 +115,9 @@
   }
 
   function returnToIdle() {
+    stopRecordingIfActive();
+    recordingBlock.hidden = true;
+    showRecordError("");
     selectionId++;
     selectedFile = null;
     audioDuration = 0;
@@ -187,9 +187,168 @@
   }
 
   async function chooseFile(file) {
-    if (!file || audioBusy) return;
+    if (!file || audioBusy || recorder.active) return;
     audio$("audio-out").hidden = true;
     await showPreview(file);
+  }
+
+  // --- recording from the microphone ----------------------------------------
+  // A finished recording becomes a File and takes exactly the path a chosen file
+  // takes: showPreview() gives it the same player, the same remove button and the
+  // same Analyse audio button, so nothing else here has to know where it came from.
+  const recorder = { stream: null, media: null, timer: 0, startedAt: 0, active: false, finishing: false, chunks: [], mimeType: "" };
+
+  function showRecordError(text) {
+    recordErrorNode.textContent = text || "";
+    recordErrorNode.hidden = !text;
+  }
+
+  function recordMimeType() {
+    if (typeof MediaRecorder === "undefined") return "";
+    const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4", "audio/mpeg"];
+    for (const type of candidates) {
+      try {
+        if (MediaRecorder.isTypeSupported(type)) return type;
+      } catch (_) { /* keep trying */ }
+    }
+    return "";
+  }
+
+  function recordExt(mime) {
+    const type = String(mime || "").split(";")[0].trim().toLowerCase();
+    if (type === "audio/webm") return "webm";
+    if (type === "audio/ogg") return "ogg";
+    if (type === "audio/mp4") return "m4a";
+    if (type === "audio/aac") return "aac";
+    if (type === "audio/mpeg") return "mp3";
+    if (type === "audio/wav" || type === "audio/x-wav") return "wav";
+    return "webm";
+  }
+
+  function recordPermissionMessage(error) {
+    const name = error && error.name ? error.name : "";
+    if (name === "NotAllowedError" || name === "SecurityError") {
+      return "Microphone permission was refused. Allow the microphone for this page in the browser's address bar, then press Record again, or choose a file instead.";
+    }
+    if (name === "NotFoundError" || name === "OverconstrainedError") {
+      return "No microphone was found. Plug one in or pick another input in the system sound settings, then try again.";
+    }
+    if (name === "NotReadableError" || name === "AbortError") {
+      return "The microphone is in use by another app. Close it (a call, a recorder) and try again, or choose a file instead.";
+    }
+    return "The microphone could not be opened" + (name ? ` (${name})` : "") + ". Choose a file instead if this keeps happening.";
+  }
+
+  function releaseMic() {
+    if (recorder.stream) {
+      recorder.stream.getTracks().forEach((track) => track.stop());
+      recorder.stream = null;
+    }
+  }
+
+  function updateRecordTime() {
+    audio$("audio-record-time").textContent = formatTime((Date.now() - recorder.startedAt) / 1000);
+  }
+
+  async function startRecording() {
+    if (recorder.active || audioBusy) return;
+    showRecordError("");
+    audio$("audio-out").hidden = true;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
+      const local = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
+      showRecordError(local
+        ? "This browser cannot record audio. Use a current Chrome, Edge, Firefox or Safari 14.1 or newer, or choose a file."
+        : "Microphone access needs the page served from 127.0.0.1 or over https. Open http://127.0.0.1:5002 instead of the machine's network address.");
+      return;
+    }
+    recordButton.disabled = true;
+    try {
+      recorder.stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+    } catch (error) {
+      recordButton.disabled = false;
+      showRecordError(recordPermissionMessage(error));
+      return;
+    }
+    const mimeType = recordMimeType();
+    try {
+      recorder.media = mimeType
+        ? new MediaRecorder(recorder.stream, { mimeType, audioBitsPerSecond: 64000 })
+        : new MediaRecorder(recorder.stream);
+    } catch (error) {
+      recordButton.disabled = false;
+      releaseMic();
+      showRecordError(`This browser could not start recording${error && error.name ? ` (${error.name})` : ""}. Choose a file instead.`);
+      return;
+    }
+    recorder.mimeType = recorder.media.mimeType || mimeType || "audio/webm";
+    recorder.chunks = [];
+    recorder.finishing = false;
+    recorder.media.ondataavailable = (event) => {
+      if (event.data && event.data.size) recorder.chunks.push(event.data);
+    };
+    recorder.media.onstop = finishRecording;
+    try {
+      recorder.media.start();
+    } catch (error) {
+      recordButton.disabled = false;
+      releaseMic();
+      showRecordError(`Recording could not start${error && error.name ? ` (${error.name})` : ""}. Choose a file instead.`);
+      return;
+    }
+    recorder.active = true;
+    recorder.startedAt = Date.now();
+    recorder.timer = window.setInterval(updateRecordTime, 200);
+    updateRecordTime();
+    audio$("audio-idle").hidden = true;
+    audio$("audio-preview").hidden = true;
+    recordingBlock.hidden = false;
+    recordButton.disabled = false;
+  }
+
+  function stopRecording() {
+    if (!recorder.active) return;
+    recorder.active = false;
+    window.clearInterval(recorder.timer);
+    recorder.timer = 0;
+    const media = recorder.media;
+    if (media && media.state !== "inactive") {
+      try {
+        media.stop();  // onstop -> finishRecording
+        return;
+      } catch (_) { /* fall through and finish here */ }
+    }
+    finishRecording();
+  }
+
+  function finishRecording() {
+    if (recorder.finishing) return;
+    recorder.finishing = true;
+    recorder.media = null;
+    releaseMic();
+    recordingBlock.hidden = true;
+    const blob = new Blob(recorder.chunks, { type: recorder.mimeType || "audio/webm" });
+    recorder.chunks = [];
+    if (!blob.size) {
+      audio$("audio-idle").hidden = false;
+      showRecordError("Nothing was recorded. Check the microphone and try again.");
+      return;
+    }
+    if (blob.size > MAX_RECORD_BYTES) {
+      audio$("audio-idle").hidden = false;
+      showRecordError("That recording is larger than the 20 MiB upload limit. Record a shorter clip.");
+      return;
+    }
+    const stamp = new Date().toISOString().slice(11, 19).replace(/:/g, "-");
+    const file = new File([blob], `recording-${stamp}.${recordExt(recorder.mimeType)}`, {
+      type: recorder.mimeType || "audio/webm",
+    });
+    showPreview(file);
+  }
+
+  function stopRecordingIfActive() {
+    if (recorder.active) stopRecording();
   }
 
   async function analyseAudio() {
@@ -248,11 +407,13 @@
     mode.value = "audio";
     mode.dispatchEvent(new Event("change"));
   });
-  if (liveModeButton) liveModeButton.addEventListener("click", () => {
-    mode.value = "live";
-    mode.dispatchEvent(new Event("change"));
-  });
   uploadButton.addEventListener("click", () => fileInput.click());
+  recordButton.addEventListener("click", startRecording);
+  recordStopButton.addEventListener("click", stopRecording);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stopRecordingIfActive();
+  });
+  window.addEventListener("pagehide", stopRecordingIfActive);
   fileInput.addEventListener("change", () => chooseFile(fileInput.files[0]));
   sendButton.addEventListener("click", analyseAudio);
   audio$("audio-delete").addEventListener("click", returnToIdle);

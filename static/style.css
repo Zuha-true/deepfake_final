@@ -85,3 +85,21 @@ th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
 .audio-server-error{margin:12px 0;padding:11px 13px;border:1px solid #dcc47a;border-radius:8px;background:var(--amberbg);color:#594200;font-size:14px}
 @media(max-width:520px){#audio-controls.audio-card{padding:18px}.audio-message-bubble{gap:9px;padding:10px}.audio-preview-row{gap:6px}.audio-icon-button{width:36px;height:36px}.audio-send-button{min-width:120px;padding:12px 14px}}
 
+
+/* recording in audio mode */
+.audio-source-row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.audio-source-row .audio-upload-button{margin:0}
+.audio-recording{margin-top:2px}
+.audio-recording-row{display:flex;align-items:center;justify-content:center;gap:12px;padding:8px 0 2px}
+.audio-rec-dot{width:11px;height:11px;border-radius:50%;background:var(--red);animation:rec-pulse 1.4s ease-out infinite}
+@keyframes rec-pulse{
+  0%{box-shadow:0 0 0 0 rgba(138,31,31,.45)}
+  70%{box-shadow:0 0 0 9px rgba(138,31,31,0)}
+  100%{box-shadow:0 0 0 0 rgba(138,31,31,0)}
+}
+.audio-record-time{min-width:58px;text-align:center;font:600 18px/1 -apple-system,"Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums}
+.audio-record-stop{margin:0;padding:10px 18px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--ink);font-size:14px;cursor:pointer}
+.audio-record-stop:hover{border-color:var(--ink)}
+.audio-record-stop:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+@media(max-width:520px){.audio-source-row{gap:8px}.audio-source-row .audio-upload-button{padding:12px 15px;font-size:13px}}
+@media(prefers-reduced-motion:reduce){.audio-rec-dot{animation:none}}
