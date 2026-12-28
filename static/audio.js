@@ -21,7 +21,7 @@
   const AUDIO_INFO = {
     note: (r) => `Model: lab260/AASIST4. It calls a clip FAKE at a fake probability of ${Number(r.threshold).toFixed(3)}, its own threshold, not 0.5. Logit ${Number(r.logit).toFixed(3)}.`,
     input: "The first four seconds are scored, in one window. A longer clip is only partly examined here.",
-    analysed: (r) => `Clip length ${r.duration_seconds} s; AASIST4 analysed ${r.analysed_seconds} s (one window, mono 16 kHz).`,
+    analysed: (r) => `Clip length ${Number(r.duration_seconds).toFixed(1)} s; AASIST4 analysed ${r.analysed_seconds} s (one window, mono 16 kHz).`,
   };
 
 
