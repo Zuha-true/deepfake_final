@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Deepfake Check",
-  "version": "0.1.0",
+  "version": "0.3.1",
   "description": "Check an image or voice clip with your local deepfake models.",
   "minimum_chrome_version": "116",
-  "permissions": ["contextMenus", "sidePanel", "storage", "activeTab"],
+  "permissions": ["contextMenus", "sidePanel", "storage", "activeTab", "tabCapture", "offscreen"],
   "host_permissions": ["http://127.0.0.1:5002/*"],
   "optional_host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js" },

@@ -11,23 +11,27 @@ let latest = 0;      // only the newest request may update the panel
 let lastJob = null;
 
 async function checkServer() {
+  const set = (text, cls) => { $("status").textContent = text; $("status").className = cls; };
   try {
     const h = await (await fetch(`${API}/api/health`)).json();
-    const word = (ready) => (ready ? "ready" : "not loaded yet");
-    $("status").textContent = `Server on. Image model ${word(h.image_ready)}, audio model ${word(h.audio_ready)}.`;
+    if (h.image_ready && h.audio_ready) set("Ready to check", "on");
+    else set("Starting up. Please wait a moment.", "");
   } catch {
-    $("status").textContent = "Server is off. Run python app.py in the project folder.";
+    set("Not running. Start the app on your computer.", "off");
   }
 }
 
-function show(verdict, cls, score = "", note = "", value = null) {
+function show(verdict, cls, score = "", note = "", value = null, threshold = 0) {
   $("result").hidden = false;
+  $("result").className = cls;
   $("verdict").textContent = verdict;
-  $("verdict").className = cls;
   $("score").textContent = score;
   $("note").textContent = note;
   $("meter").hidden = value === null;
-  if (value !== null) $("meter").value = value;
+  if (value !== null) {
+    $("fill").style.width = `${value * 100}%`;
+    $("mark").style.left = `${threshold * 100}%`;
+  }
 }
 
 // Name the file by its real type (the server checks the extension).
@@ -70,12 +74,12 @@ async function analyse(blob, kind, url, id) {
 
   const r = kind === "image" ? data.model : data;
   const p = kind === "image" ? r.prob_fake : r.fake_probability;
-  const label = { FAKE: "Likely fake", REAL: "Likely real", UNCERTAIN: "Uncertain" }[r.verdict];
+  const label = { FAKE: "Probably AI-made", REAL: "Probably real", UNCERTAIN: "Not sure" }[r.verdict];
   const scope = kind === "image"
-    ? "Trained on ChatGPT-generated faces. Other images may be judged wrongly."
-    : `Scored ${data.analysed_seconds} s of a ${data.duration_seconds} s clip.`;
-  show(label, r.verdict, `Fake score ${p.toFixed(3)}, threshold ${r.threshold.toFixed(3)}`,
-       `${scope} This is a model's opinion, not proof.`, p);
+    ? "Works best on faces made by ChatGPT. Other pictures may be judged wrongly."
+    : `Listened to the first ${data.analysed_seconds} seconds.`;
+  show(label, r.verdict, `Fake score: ${Math.round(p * 100)} out of 100`,
+       `The black line marks where "fake" begins. ${scope} This is a computer's guess, not proof.`, p, r.threshold);
 }
 
 async function run(getBlob, kind, url) {
@@ -90,10 +94,17 @@ async function run(getBlob, kind, url) {
 }
 
 function runJob(job) {
+  if (job.type === "recording" || job.type === "error") {
+    ++latest;
+    $("preview").hidden = true;
+    if (job.type === "error") show("Could not check", "", job.message);
+    else show("Listening…", "recording", "", "Keep the voice playing.");
+    return;
+  }
   lastJob = job;
   run(async () => {
     try {
-      const response = await fetch(job.url, { credentials: "include" });
+      const response = await fetch(job.url);
       if (!response.ok) throw new Error();
       return await response.blob();
     } catch {
