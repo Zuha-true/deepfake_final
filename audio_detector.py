@@ -37,6 +37,9 @@ AASIST4_CACHE_DIR = os.environ.get("AASIST4_CACHE_DIR") or None
 SAMPLE_RATE = 16000  # AASIST4's input rate
 MIN_SECONDS = 3.0  # shorter clips are looped, so the model mostly hears repetition
 WINDOW_SECONDS = 4.04  # 64,600 samples at 16 kHz, the window AASIST4 sees
+TARGET_PEAK = 0.95  # the analysed window is scaled so its loudest sample sits here, of full scale
+SILENCE_DB = -35.0  # a 20 ms frame this far below the loudest frame counts as silence
+FRAME_MS = 20  # the frame the leading-silence scan measures
 
 ALLOWED_EXTENSIONS = {"wav", "mp3", "flac", "ogg", "m4a", "aac", "opus", "webm", "mpeg"}
 
@@ -255,17 +258,79 @@ def _to_wav16k(source, target):
         raise ValueError("Converting this audio file took too long. Try a shorter clip.") from exc
 
 
-def _duration_and_peak(path):
-    """Duration in seconds and the loudest sample in the first five seconds."""
+def _read_wav(path):
+    """Every sample of a mono 16-bit WAV, its rate, and its duration in seconds."""
     with wave.open(str(path), "rb") as wav:
-        frames = wav.getnframes()
         rate = wav.getframerate() or SAMPLE_RATE
-        duration = frames / float(rate)
-        probe = wav.readframes(min(frames, int(rate * 5)))
+        frames = wav.getnframes()
+        data = wav.readframes(frames)
     samples = array.array("h")
-    samples.frombytes(probe[: len(probe) - (len(probe) % 2)])
-    peak = max((abs(value) for value in samples), default=0)
-    return duration, peak
+    samples.frombytes(data[: len(data) - (len(data) % 2)])
+    return samples, rate, frames / float(rate)
+
+
+def _peak(samples):
+    """The loudest sample in an array, positive or negative, at C speed."""
+    if not len(samples):
+        return 0
+    return max(max(samples), -min(samples))
+
+
+def _speech_start(samples, rate):
+    """Sample index where the leading silence ends, or None if there is no speech.
+
+    The threshold is relative to the loudest 20 ms frame, 35 dB below it, so a quiet
+    laptop microphone and a loud recording are judged the same way; an absolute floor
+    of 3 counts keeps a clip of pure digital silence silent whatever its peak.
+    """
+    if not len(samples):
+        return None
+    frame = max(1, int(rate * FRAME_MS / 1000))
+    peaks = [
+        _peak(samples[start:start + frame])
+        for start in range(0, len(samples), frame)
+    ]
+    if not peaks:
+        return None
+    loudest = max(peaks)
+    if loudest < 3:
+        return None
+    threshold = max(3.0, loudest * (10.0 ** (SILENCE_DB / 20.0)))
+    for index, value in enumerate(peaks):
+        if value >= threshold:
+            return index * frame
+    return None
+
+
+def _write_wav(path, samples, rate):
+    """Write mono 16-bit samples to a WAV file."""
+    with wave.open(str(path), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(rate)
+        wav.writeframes(samples.tobytes())
+
+
+def _analysed_window(samples, rate):
+    """The window the model will see, and how it was chosen.
+
+    Leading silence is skipped so a recording that starts with room noise still begins
+    at the speech, exactly as a file cut to the speech would. The window is then peak
+    normalised, so a quiet microphone and a loud file reach the model at the same level;
+    a file that is already at full scale is scaled by about 1.0.
+    """
+    start = _speech_start(samples, rate)
+    if start is None:
+        raise ValueError("The audio appears to be silent.")
+    size = int(WINDOW_SECONDS * rate)
+    window = samples[start:start + size]
+    peak = _peak(window)
+    gain = (TARGET_PEAK * 32767.0 / peak) if peak else 1.0
+    if peak:
+        window = array.array(
+            "h", (max(-32768, min(32767, int(round(value * gain)))) for value in window)
+        )
+    return window, start, gain
 
 
 def analyse_audio_aasist4(file_storage):
@@ -281,7 +346,7 @@ def analyse_audio_aasist4(file_storage):
         )
 
     t0 = time.time()
-    upload_path = wav_path = None
+    upload_path = wav_path = window_path = None
     try:
         upload_path = _upload_to_temp(file_storage, "." + ext)
         if os.path.getsize(upload_path) == 0:
@@ -290,19 +355,26 @@ def analyse_audio_aasist4(file_storage):
         os.close(fd)
         wav_path = Path(wav_name)
         _to_wav16k(upload_path, wav_path)
-        duration, peak = _duration_and_peak(wav_path)
+
+        samples, rate, duration = _read_wav(wav_path)
         if duration < MIN_SECONDS:
             raise ValueError(
                 f"Audio is too short ({duration:.1f} s). Please use at least "
                 f"{MIN_SECONDS:.0f} seconds of speech."
             )
-        if peak < 3:  # 16-bit samples; 3 is about -80 dBFS, the old silence check's floor
+        if _peak(samples) < 3:  # 16-bit samples; 3 is about -80 dBFS
             raise ValueError("The audio appears to be silent.")
+        window, start, gain = _analysed_window(samples, rate)  # raises if silent after the skip
+
+        fd, window_name = tempfile.mkstemp(suffix=".wav")
+        os.close(fd)
+        window_path = Path(window_name)
+        _write_wav(window_path, window, rate)
 
         scorer = _aasist4()
-        result = _score_one(scorer, wav_path)
+        result = _score_one(scorer, window_path)
     finally:
-        for path in (upload_path, wav_path):
+        for path in (upload_path, wav_path, window_path):
             if path is not None:
                 Path(path).unlink(missing_ok=True)
 
@@ -317,7 +389,9 @@ def analyse_audio_aasist4(file_storage):
         "logit_threshold": round(float(getattr(scorer, "threshold", -0.8046875)), 4),
         "model_key": AASIST4_KEY,
         "model": AASIST4_MODEL,
-        "analysed_seconds": round(min(duration, WINDOW_SECONDS), 2),
+        "analysed_seconds": round(len(window) / float(rate), 2),
         "duration_seconds": round(duration, 2),
+        "start_seconds": round(start / float(rate), 3),
+        "gain": round(gain, 3),
         "seconds": round(time.time() - t0, 2),
     }
