@@ -52,7 +52,9 @@
       <div id="audio-controls" class="audio-card" hidden>
         <label>Audio model</label>
         <div class="mode-switch audio-model-switch" role="group" aria-label="Audio model">
-          <button type="button" class="mode-option active" data-audio-model="xlsr" aria-pressed="true">XLS-R (wav2vec2)</button>
+          <button type="button" class="mode-option active" data-audio-model="aasist4" aria-pressed="true">AASIST4</button>
+          <button type="button" class="mode-option" data-audio-model="fused" aria-pressed="false">Fused</button>
+          <button type="button" class="mode-option" data-audio-model="xlsr" aria-pressed="false">XLS-R (wav2vec2)</button>
           <button type="button" class="mode-option" data-audio-model="rf" aria-pressed="false">RandomForest</button>
         </div>
         <p class="small" id="audio-model-help"></p>
@@ -138,7 +140,7 @@
         </div>
         <div class="audio-confidence-track audio-result-fake"><div id="audio-fake-bar" class="audio-score-bar"></div></div>
         <div class="audio-score-row">
-          <span>Bonafide score</span><strong id="audio-bonafide-value"></strong>
+          <span>Real score</span><strong id="audio-bonafide-value"></strong>
         </div>
         <div class="audio-confidence-track audio-result-real"><div id="audio-bonafide-bar" class="audio-score-bar"></div></div>
         <p class="small" id="audio-duration-result"></p>
@@ -159,3 +161,4 @@
 <script src="{{ static_url('audio.js') }}"></script>
 </body>
 </html>
+

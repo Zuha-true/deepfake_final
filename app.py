@@ -139,7 +139,11 @@ def analyse_audio_route():
     if f is None or not f.filename:
         return jsonify(error="Choose an audio file first."), 400
     try:
-        model = request.form.get("model", audio_detector.DEFAULT_MODEL)
+        model = request.form.get("model", audio_detector.AASIST4_KEY)
+        if model == audio_detector.AASIST4_KEY:
+            return jsonify(audio_detector.analyse_audio_aasist4(f))
+        if model == audio_detector.FUSED_KEY:
+            return jsonify(audio_detector.analyse_audio_fused(f))
         return jsonify(audio_detector.analyse_audio(f, model))
     except ValueError as e:  # invalid, corrupted, too short or silent audio: safe to show
         return jsonify(error=str(e)), 400
@@ -186,3 +190,4 @@ if __name__ == "__main__":
         _preload_models()
     print(f"Open http://127.0.0.1:{PORT}")
     app.run(host="127.0.0.1", port=PORT, debug=False)
+

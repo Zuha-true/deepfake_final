@@ -39,6 +39,10 @@ th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
 .mode-option.active{background:var(--btn);color:#fff}
 .mode-option:focus-visible{outline:3px solid var(--amber);outline-offset:2px;z-index:1}
 .mode-option:disabled{opacity:.55;cursor:wait}
+/* Four audio models do not fit one row on a phone: let them wrap instead of
+   forcing the card wider than the screen. */
+.audio-model-switch{flex-wrap:wrap}
+.audio-model-switch .mode-option{flex:1 1 48%;min-width:0;white-space:nowrap}
 
 /* Chat-style audio message controls, isolated from the image interface. */
 #audio-controls.audio-card{margin-top:20px;padding:24px;border:1px solid var(--line);border-radius:18px;background:#fff;transition:border-color .18s ease,background-color .18s ease}
@@ -81,3 +85,4 @@ th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
 .audio-server-error{margin:12px 0;padding:11px 13px;border:1px solid #dcc47a;border-radius:8px;background:var(--amberbg);color:#594200;font-size:14px}
 @media(max-width:520px){#audio-controls.audio-card{padding:18px}.audio-message-bubble{gap:9px;padding:10px}.audio-preview-row{gap:6px}.audio-icon-button{width:36px;height:36px}.audio-send-button{min-width:120px;padding:12px 14px}}
 .audio-model-switch{margin-bottom:6px}
+
