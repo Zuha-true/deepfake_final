@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Deepfake analysis</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<link rel="stylesheet" href="{{ static_url('style.css') }}">
 </head>
 <body>
 <header>
@@ -56,7 +56,7 @@
             <span>Choose audio file</span>
           </button>
           <input type="file" id="audio-file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.aac,.flac,.mpeg,.webm" hidden>
-          <p class="audio-idle-hint">Choose a voice clip or drag one here. At least 3 seconds; 5 to 8 is best.</p>
+          <p class="audio-idle-hint">Choose a WAV or MP3 voice clip, or drag one here. At least 3 seconds; AASIST4 scores the first four seconds.</p>
         </div>
 
         <div id="audio-preview" class="audio-preview" hidden>
@@ -124,12 +124,24 @@
     <div id="err" class="warn" hidden></div>
     <div id="audio-out" hidden aria-live="polite">
       <div id="audio-result-content">
+        <p class="small" id="audio-meta"></p>
         <div id="audio-badge" class="audio-result-badge"></div>
         <h3>Audio assessment</h3>
-        <p id="audio-confidence"></p>
-        <div id="audio-confidence-track" class="audio-confidence-track"><div id="audio-confidence-bar"></div></div>
+        <div class="audio-score-row">
+          <span>Fake probability</span><strong id="audio-fake-value"></strong>
+        </div>
+        <div class="audio-confidence-track audio-result-fake"><div id="audio-fake-bar" class="audio-score-bar"></div></div>
+        <div class="audio-score-row">
+          <span>Real score</span><strong id="audio-bonafide-value"></strong>
+        </div>
+        <div class="audio-confidence-track audio-result-real"><div id="audio-bonafide-bar" class="audio-score-bar"></div></div>
         <p class="small" id="audio-duration-result"></p>
-        <p class="audio-caution">Short or noisy clips are less reliable.</p>
+        <hr>
+        <ul class="notes">
+          <li id="audio-note-model"></li>
+          <li>Verdict is FAKE at AASIST4's own threshold: a fake probability of 0.69, the published logit threshold of -0.80. Scores are model outputs, not verified probabilities.</li>
+          <li id="audio-note-input"></li>
+        </ul>
       </div>
       <p id="audio-error" class="audio-server-error" role="alert" hidden></p>
     </div>
@@ -137,7 +149,8 @@
 </main>
 
 <script>window.CFG = {{ cfg|tojson }};</script>
-<script src="{{ url_for('static', filename='app.js') }}"></script>
-<script src="{{ url_for('static', filename='audio.js') }}"></script>
+<script src="{{ static_url('app.js') }}"></script>
+<script src="{{ static_url('audio.js') }}"></script>
 </body>
 </html>
+

@@ -9,6 +9,8 @@ h3{font-size:15px;margin:22px 0 8px}
 main{display:grid;grid-template-columns:1fr 1fr}
 section{padding:36px}
 .left{border-right:1px solid var(--line)}
+/* the hidden attribute must win over the display rules below */
+[hidden]{display:none!important}
 label{display:block;font-weight:600;margin:20px 0 6px}
 label.check{font-weight:600;display:flex;gap:8px;align-items:center}
 select,input[type=file]{width:100%;padding:9px;border:1px solid var(--line);background:#fff;font-size:14px}
@@ -39,6 +41,8 @@ th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
 .mode-option.active{background:var(--btn);color:#fff}
 .mode-option:focus-visible{outline:3px solid var(--amber);outline-offset:2px;z-index:1}
 .mode-option:disabled{opacity:.55;cursor:wait}
+/* Four audio models do not fit one row on a phone: let them wrap instead of
+   forcing the card wider than the screen. */
 
 /* Chat-style audio message controls, isolated from the image interface. */
 #audio-controls.audio-card{margin-top:20px;padding:24px;border:1px solid var(--line);border-radius:18px;background:#fff;transition:border-color .18s ease,background-color .18s ease}
@@ -73,8 +77,11 @@ th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
 .audio-result-real{color:var(--green);background:var(--greenbg);border-color:#9cc8ab}
 .audio-result-fake{color:var(--red);background:var(--redbg);border-color:#d9a3a3}
 .audio-confidence-track{height:18px;max-width:520px;overflow:hidden;border:1px solid var(--line);border-radius:9px;background:var(--bg)}
-#audio-confidence-bar{height:100%;width:0;background:var(--green);transition:width .2s ease}
-#audio-confidence-track.audio-result-fake #audio-confidence-bar{background:var(--red)}
+.audio-score-row{display:flex;justify-content:space-between;max-width:520px;margin:14px 0 6px;font-size:14px}
+.audio-score-bar{height:100%;width:0;background:var(--green);transition:width .2s ease}
+.audio-confidence-track.audio-result-fake .audio-score-bar{background:var(--red)}
+.audio-confidence-track.audio-result-real,.audio-confidence-track.audio-result-fake{background:var(--bg)}
 .audio-caution{margin-top:14px;color:var(--muted);font-size:13px}
 .audio-server-error{margin:12px 0;padding:11px 13px;border:1px solid #dcc47a;border-radius:8px;background:var(--amberbg);color:#594200;font-size:14px}
 @media(max-width:520px){#audio-controls.audio-card{padding:18px}.audio-message-bubble{gap:9px;padding:10px}.audio-preview-row{gap:6px}.audio-icon-button{width:36px;height:36px}.audio-send-button{min-width:120px;padding:12px 14px}}
+

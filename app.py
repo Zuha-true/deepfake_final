@@ -3,6 +3,7 @@
 Run:  python app.py        then open http://127.0.0.1:5002
 """
 import io
+import logging
 import os
 import shutil
 import threading
@@ -10,11 +11,11 @@ import time
 import uuid
 from pathlib import Path
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, url_for
 from PIL import Image
 
 import core
-from audio_detector import analyse_audio
+import audio_detector
 
 HERE = Path(__file__).resolve().parent
 MODEL_DIR = Path(os.environ.get("MODEL_DIR", HERE / "model"))
@@ -24,6 +25,19 @@ ALLOWED = {"jpg", "jpeg", "png", "webp", "bmp"}
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = MAX_BYTES
+app.jinja_env.auto_reload = True  # pick up template edits without restarting the server
+
+
+@app.context_processor
+def _static_versioning():
+    """static_url('audio.js') -> /static/audio.js?v=<mtime>, so browsers never run a stale cached copy."""
+    def static_url(filename):
+        try:
+            version = int((HERE / "static" / filename).stat().st_mtime)
+        except OSError:
+            version = 0
+        return url_for("static", filename=filename, v=version)
+    return {"static_url": static_url}
 
 _lock = threading.Lock()
 _state = {"detector": None, "baselines": {}}
@@ -125,14 +139,49 @@ def analyse_audio_route():
     if f is None or not f.filename:
         return jsonify(error="Choose an audio file first."), 400
     try:
-        return jsonify(analyse_audio(f))
-    except ValueError as e:
+        return jsonify(audio_detector.analyse_audio_aasist4(f))
+    except ValueError as e:  # invalid, corrupted, too short or silent audio: safe to show
         return jsonify(error=str(e)), 400
+    except audio_detector.AudioModelUnavailable:
+        app.logger.exception("Audio model unavailable")
+        return jsonify(error="The audio model is not available on the server. Check the server log."), 503
+    except Exception:
+        app.logger.exception("Audio analysis failed")
+        return jsonify(error="Audio analysis failed. Please try another file."), 500
+
+
+@app.errorhandler(413)
+def too_large(_):
+    return jsonify(error="File is larger than 20 MiB."), 413
+
+
+def _preload_models():
+    """Load both models once, one after the other, so they stay in memory for every request.
+
+    Library imports happen here in the main thread first: transformers loads its classes lazily,
+    and importing it from two threads at once (page load + audio preload) can fail.
+    """
+    print("Loading libraries...")
+    from transformers import AutoImageProcessor, AutoModelForImageClassification, CLIPModel  # noqa: F401
+
+    def _run():
+        for name, load in (("Image", get_detector), ("Audio (AASIST4)", audio_detector.preload)):
+            try:
+                load()
+                print(f"{name} model ready.")
+            except Exception:
+                app.logger.exception("%s model preload failed", name)
+
+    threading.Thread(target=_run, name="model-preload", daemon=True).start()
 
 
 if __name__ == "__main__":
     print(f"Model folder: {MODEL_DIR}")
+    logging.basicConfig(level=logging.INFO)
     if shutil.which("ffmpeg") is None:
-        print("WARNING: ffmpeg was not found. Install it with `brew install ffmpeg` for audio detection.")
+        print("Note: ffmpeg not found. Audio mode reads WAV, MP3, FLAC and OGG; install ffmpeg for M4A/AAC/WEBM.")
+    if os.environ.get("AUDIO_PRELOAD", "1") != "0":
+        _preload_models()
     print(f"Open http://127.0.0.1:{PORT}")
     app.run(host="127.0.0.1", port=PORT, debug=False)
+

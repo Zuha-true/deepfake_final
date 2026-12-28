@@ -1,5 +1,6 @@
 (() => {
   const audio$ = (id) => document.getElementById(id);
+  const setText = (id, text) => { const el = audio$(id); if (el) el.textContent = text; };
   const form = audio$("form");
   const mode = audio$("mode");
   const imageModeButton = audio$("mode-image");
@@ -17,6 +18,12 @@
   let audioDuration = 0;
   let audioBusy = false;
   let selectionId = 0;
+  const AUDIO_INFO = {
+    note: (r) => `Model: lab260/AASIST4. It calls a clip FAKE at a fake probability of ${Number(r.threshold).toFixed(3)}, its own threshold, not 0.5. Logit ${Number(r.logit).toFixed(3)}.`,
+    input: "The first four seconds are scored, in one window. A longer clip is only partly examined here.",
+    analysed: (r) => `Clip length ${r.duration_seconds} s; AASIST4 analysed ${r.analysed_seconds} s (one window, mono 16 kHz).`,
+  };
+
 
   const imageOnly = [
     audio$("file").previousElementSibling,
@@ -56,7 +63,7 @@
     audio$("audio-error").hidden = true;
     audio$("analysis-heading").textContent = useAudio ? "Examine audio" : "Examine an image";
     audio$("analysis-help").textContent = useAudio
-      ? "Upload a voice clip (at least 3 seconds). The model averages predictions across one-second windows."
+      ? "Upload a voice clip (WAV or MP3, at least 3 seconds). AASIST4 scores the first four seconds and calls it FAKE at its own threshold."
       : "A detector fine-tuned on ChatGPT-generated faces. Scores are model scores, not verified probabilities.";
     submitImageButton.hidden = useAudio;
     submitImageButton.textContent = "Analyse image";
@@ -183,7 +190,12 @@
       const body = new FormData();
       body.append("file", selectedFile, selectedFile.name);
       const response = await fetch("/api/analyse_audio", { method: "POST", body });
-      const result = await response.json();
+      let result;
+      try {
+        result = await response.json();
+      } catch (_) {
+        result = { error: `The server returned an unexpected response (HTTP ${response.status}). Check the server console.` };
+      }
       audio$("audio-out").hidden = false;
       if (!response.ok || result.error) {
         audio$("audio-result-content").hidden = true;
@@ -192,20 +204,23 @@
         return;
       }
       audio$("audio-result-content").hidden = false;
-      const isReal = result.label === "REAL";
+      const isFake = result.verdict === "FAKE";
       const badge = audio$("audio-badge");
-      badge.textContent = result.label;
-      badge.className = `audio-result-badge ${isReal ? "audio-result-real" : "audio-result-fake"}`;
-      audio$("audio-confidence").textContent = `Confidence: ${Math.round(result.confidence * 100)}%`;
-      const track = audio$("audio-confidence-track");
-      track.classList.toggle("audio-result-fake", !isReal);
-      track.classList.toggle("audio-result-real", isReal);
-      audio$("audio-confidence-bar").style.width = `${Math.round(result.confidence * 100)}%`;
-      audio$("audio-duration-result").textContent = `Analysed ${result.windows_analysed} seconds of audio`;
+      badge.textContent = result.verdict;
+      badge.className = `audio-result-badge ${isFake ? "audio-result-fake" : "audio-result-real"}`;
+      const pct = (x) => `${(x * 100).toFixed(1)}%`;
+      audio$("audio-fake-value").textContent = `${pct(result.fake_probability)} (${result.fake_probability.toFixed(4)})`;
+      audio$("audio-fake-bar").style.width = pct(result.fake_probability);
+      audio$("audio-bonafide-value").textContent = `${pct(result.bonafide_score)} (${result.bonafide_score.toFixed(4)})`;
+      audio$("audio-bonafide-bar").style.width = pct(result.bonafide_score);
+      audio$("audio-meta").textContent = `Completed in ${result.seconds} seconds.`;
+      setText("audio-duration-result", AUDIO_INFO.analysed(result));
+      setText("audio-note-model", AUDIO_INFO.note(result));
+      setText("audio-note-input", AUDIO_INFO.input);
     } catch (_) {
       audio$("audio-out").hidden = false;
       audio$("audio-result-content").hidden = true;
-      audio$("audio-error").textContent = "Could not reach the server";
+      audio$("audio-error").textContent = "Could not reach the server. Check that `python app.py` is still running; if it stopped, its console shows why (often low memory).";
       audio$("audio-error").hidden = false;
     } finally {
       setBusy(false);
@@ -267,3 +282,4 @@
 
   setMode();
 })();
+
